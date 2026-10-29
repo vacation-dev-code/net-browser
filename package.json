@@ -1,5 +1,6 @@
 {
   "description": "Net v0.1 — a minimalist browser with uBlock Origin / EasyList ad blocking",
+  "desktopName": "net-browser.desktop",
   "devDependencies": {
     "electron": "^45.1.0"
   },

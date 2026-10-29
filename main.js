@@ -49,6 +49,13 @@ app.setName('Net');
 // setName also renames the userData folder. Keep the pre-rename one, so
 // cookies, logins, settings and the filter-list cache carry over.
 app.setPath('userData', path.join(app.getPath('appData'), 'net-browser'));
+// One Net per profile (the lock is on the userData folder, so after the
+// line above). Launching it again — from the app list, net.sh — opens a
+// window in the running one, as Chrome does, instead of a second browser
+// fighting the first over the same cookies and storage.
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+app.on('second-instance', () => app.whenReady().then(() => createWindow()));
 const ICON = path.join(__dirname, 'assets', 'net-icon-1024.png');
 
 const PARTITION = 'persist:minimal';
@@ -379,6 +386,7 @@ function buildMenu() {
 }
 
 app.whenReady().then(async () => {
+  if (!primary) return; // quitting: the running Net opens the window
   loadHistory();
   buildMenu();
 

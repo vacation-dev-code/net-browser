@@ -12,6 +12,7 @@
 #      package version that week.
 #   2. npm install (Electron + the Ghostery ad blocker; filter lists
 #      download on first launch)
+#   3. Adds Net to the desktop's app list (arch/add-to-app-list.sh)
 #
 # Run from the project root, or from arch/ — the script finds
 # the project root itself:
@@ -34,12 +35,15 @@ sudo pacman -S --needed --noconfirm nodejs npm git
 echo "==> Installing Net Browser dependencies (npm)…"
 npm install
 
+echo "==> Adding Net to the app list…"
+bash "$SCRIPT_DIR/add-to-app-list.sh"
+
 
 cat << 'EOF'
 
-Done. Run Net Browser with:
+Done. Open Net from your app list, or run it with:
 
-  npm start
+  ./net.sh
 
 Wayland users: if the window looks wrong, try:
   ELECTRON_OZONE_PLATFORM_HINT=auto npm start
