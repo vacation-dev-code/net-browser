@@ -154,6 +154,12 @@ app.on('web-contents-created', (_event, contents) => {
     } else if (plain && ctrl && input.code === 'Backquote') {
       event.preventDefault();
       ui()?.send('menu-action', 'toggle-ai');
+    } else if (process.platform !== 'darwin' && plain && input.meta && !input.control && input.code === 'KeyH') {
+      // Super+H: History, as a popup (no menu bar on Linux). Not on
+      // macOS, where ⌘H is Hide and History stays in the menu bar.
+      event.preventDefault();
+      const host = ui();
+      if (host) showHistory(BrowserWindow.fromWebContents(host));
     } else if (type === 'window' && process.platform !== 'darwin' && plain && ctrl && input.code === 'KeyQ'
       && terminal.isTerminalFocused(BrowserWindow.fromWebContents(contents)?.id)) {
       event.preventDefault();
@@ -183,6 +189,10 @@ app.on('web-contents-created', (_event, contents) => {
   if (type === 'window') {
     contents.on('will-attach-webview', (_e, webPreferences) => {
       webPreferences.disableHtmlFullscreenWindowResize = true; // see createWindow
+      // The tab preloads (tab-preload.js, the ad blocker's element
+      // hiding) run in iframes too — an embedded player's full screen.
+      // Only preloads: pages still get no Node (nodeIntegration is off).
+      webPreferences.nodeIntegrationInSubFrames = true;
     });
   }
   if (type !== 'webview') return;
@@ -240,15 +250,19 @@ function createWindow({ launch = false } = {}) {
       // Required for <webview> tabs. See renderer/index.html for why
       // v0.1 uses <webview> and what v0.2 should replace it with.
       webviewTag: true,
-      // A page's full screen (YouTube's ⛶ or F) fills this window, not
-      // the screen: the window stays a window, so macOS keeps its menu
-      // bar and Space, and a tiling WM keeps the tile. For a real full
-      // screen, View → Toggle Full Screen as well. Electron asks both
-      // the tab and its window, so tabs get this too (will-attach-webview).
+      // Pages' full screen fills the page area (tab-preload.js), so
+      // Chromium's own full screen is rarely reached — a video's native
+      // controls can still ask for it. Then it at least stays inside this
+      // window instead of taking the screen. Electron asks both the tab
+      // and its window, so tabs get this too (will-attach-webview).
       disableHtmlFullscreenWindowResize: true,
     },
   });
 
+  // Linux: no menu bar — keyboard first. Its shortcuts still work (they
+  // are the menu's accelerators); Super+H opens History, Ctrl+/ lists
+  // the rest.
+  if (isLinux) win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'), launch ? { query: { launch: '1' } } : {});
   win.once('ready-to-show', () => {
     win.maximize();
@@ -275,13 +289,51 @@ function historyLabel(entry) {
   }
   return label.length > 60 ? label.slice(0, 59) + '…' : label;
 }
-function buildMenu() {
+// The History menu's items: in the menu bar, and on Linux — where the
+// menu bar is hidden — as a popup on Super+H (see showHistory).
+function historyItems() {
   const recent = history.slice(0, HISTORY_IN_MENU).map((entry) => ({
     label: historyLabel(entry),
     toolTip: entry.url,
     // Safari-style: a history item opens in the current tab.
     click: () => targetWindow()?.webContents.send('navigate-active', entry.url),
   }));
+  return [
+    { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => send('back') },
+    { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => send('forward') },
+    { type: 'separator' },
+    { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('reopen-tab') },
+    { type: 'separator' },
+    { label: 'Recently Visited', enabled: false },
+    ...(recent.length ? recent : [{ label: 'No History', enabled: false }]),
+    { type: 'separator' },
+    {
+      label: 'Clear History…',
+      enabled: history.length > 0,
+      click: async () => {
+        const w = targetWindow();
+        const { response } = await dialog.showMessageBox(w, {
+          type: 'question',
+          buttons: ['Clear History', 'Cancel'],
+          defaultId: 1,
+          cancelId: 1,
+          message: 'Clear all browsing history?',
+          detail: 'This removes the pages listed in the History menu. Cookies and logins are kept.',
+        });
+        if (response === 0) {
+          history = [];
+          historyChanged();
+        }
+      },
+    },
+  ];
+}
+function showHistory(win) {
+  if (!win || win.isDestroyed()) return;
+  const [width] = win.getContentSize();
+  Menu.buildFromTemplate(historyItems()).popup({ window: win, x: Math.max(16, Math.round(width / 2) - 160), y: 48 });
+}
+function buildMenu() {
   const template = [
     {
       label: 'Net',
@@ -341,38 +393,7 @@ function buildMenu() {
         { role: 'togglefullscreen' },
       ],
     },
-    {
-      label: 'History',
-      submenu: [
-        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => send('back') },
-        { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => send('forward') },
-        { type: 'separator' },
-        { label: 'Reopen Closed Tab', accelerator: 'CmdOrCtrl+Shift+T', click: () => send('reopen-tab') },
-        { type: 'separator' },
-        { label: 'Recently Visited', enabled: false },
-        ...(recent.length ? recent : [{ label: 'No History', enabled: false }]),
-        { type: 'separator' },
-        {
-          label: 'Clear History…',
-          enabled: history.length > 0,
-          click: async () => {
-            const w = targetWindow();
-            const { response } = await dialog.showMessageBox(w, {
-              type: 'question',
-              buttons: ['Clear History', 'Cancel'],
-              defaultId: 1,
-              cancelId: 1,
-              message: 'Clear all browsing history?',
-              detail: 'This removes the pages listed in the History menu. Cookies and logins are kept.',
-            });
-            if (response === 0) {
-              history = [];
-              historyChanged();
-            }
-          },
-        },
-      ],
-    },
+    { label: 'History', submenu: historyItems() },
     { role: 'windowMenu' },
     {
       role: 'help',
@@ -389,6 +410,9 @@ app.whenReady().then(async () => {
   if (!primary) return; // quitting: the running Net opens the window
   loadHistory();
   buildMenu();
+
+  // Every tab's full screen fills the page area, beside the panes.
+  session.fromPartition(PARTITION).registerPreloadScript({ type: 'frame', id: 'net-full-screen', filePath: path.join(__dirname, 'tab-preload.js') });
 
   try {
     blocker = await loadBlocker();

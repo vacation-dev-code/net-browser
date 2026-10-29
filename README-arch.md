@@ -65,6 +65,8 @@ On macOS, Net Browser gets glass from the window system (`vibrancy: 'sidebar'` i
 
 Same actions as macOS, with Ctrl instead of ⌘: `Ctrl+T` new tab, `Ctrl+W` close tab, `Ctrl+L` go to URL, `Ctrl+R` reload, `Ctrl+[` / `Ctrl+]` back / forward, `Ctrl+1`…`Ctrl+9` go to tab 1…9. The start page hints switch to Ctrl automatically on Linux. They are native menu accelerators, so they work even when a web page has focus.
 
+There is no menu bar on Linux — keyboard first. Every menu command keeps its shortcut, `Super+H` opens History (recently visited pages, reopen closed tab) as a popup you can arrow through, and `Ctrl+/` lists the rest.
+
 ## Files in this folder
 
 ```

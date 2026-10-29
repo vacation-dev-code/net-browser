@@ -201,6 +201,7 @@ body.pane-left #sidebar { right: auto; left: var(--pane-inset); transform: trans
 #pane-top { display: flex; align-items: center; }
 #sidebar.open #pane-top { -webkit-app-region: drag; }
 #pane-top button { -webkit-app-region: no-drag; }
+body:not(.linux) .linux-only { display: none; } /* Help: Super+H is Linux's (⌘H is Hide on macOS) */
 body.mac #pane-top { padding-left: 80px; } /* room for the traffic lights — see 'window-buttons' in main.js */
 .nav { flex: 1; height: 44px; justify-content: space-around; padding: 0 8px; }
 

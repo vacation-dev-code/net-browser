@@ -37,7 +37,7 @@ set_plist CFBundleShortVersionString "$(node -p 'require("./package.json").versi
 
 DEST="$APP/Contents/Resources/app"
 mkdir -p "$DEST"
-cp -R main.js preload.js package.json renderer assets ai "$DEST/"
+cp -R main.js preload.js tab-preload.js package.json renderer assets ai "$DEST/"
 rm -f "$DEST/assets/"*.sh
 # A local require the bundle is missing kills startup before any window
 # opens (ai/ once was). Fail the build instead.
