@@ -9,6 +9,7 @@ A minimalist browser, versioned **0.1.0**, with **uBlock Origin / EasyList ad bl
 - **Settings in ⋯** — Theme (Auto / Light / Dark — also switches websites that support dark mode), Tabs pane (Left / Right), Claude pane (Left / Right), Keep pane open, Claude at launch. They survive restarts.
 - **Right-click menu** — on a link: Open Link in New Tab (opens in the background; the pane peeks open to show it), Copy Link. On selected text: Copy. In a text field: Cut / Copy / Paste. Links that ask for a new window (`target=_blank`, `window.open`) open as tabs.
 - **No address bar, on purpose** — navigate from the new-tab page, `⌘L`, or ⋯ → Go to URL….
+- **Video full screen stays in the window** — a video's full-screen button (YouTube's ⛶ or `F`) fills the browser window, over both panes, but the window stays a window: on macOS the menu bar stays and no new Space opens; on Hyprland the window keeps its tile. `Esc` leaves. For the whole screen, add View → Toggle Full Screen (`⌃⌘F` / `F11`).
 - **uBlock Origin / EasyList filters on every tab** — requests blocked and ad containers hidden. See the next section, because the details matter and they are easy to get wrong.
 
 ## The ad-blocking part — read this, it is the whole point of v0.1

@@ -173,6 +173,11 @@ app.on('web-contents-created', (_event, contents) => {
     if (items.length && host) Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(host) });
   });
 
+  if (type === 'window') {
+    contents.on('will-attach-webview', (_e, webPreferences) => {
+      webPreferences.disableHtmlFullscreenWindowResize = true; // see createWindow
+    });
+  }
   if (type !== 'webview') return;
   contents.on('did-navigate', (_e, url) => recordVisit(url, contents.getTitle()));
   // Single-page sites (YouTube, GitHub) change pages without a load.
@@ -228,6 +233,12 @@ function createWindow({ launch = false } = {}) {
       // Required for <webview> tabs. See renderer/index.html for why
       // v0.1 uses <webview> and what v0.2 should replace it with.
       webviewTag: true,
+      // A page's full screen (YouTube's ⛶ or F) fills this window, not
+      // the screen: the window stays a window, so macOS keeps its menu
+      // bar and Space, and a tiling WM keeps the tile. For a real full
+      // screen, View → Toggle Full Screen as well. Electron asks both
+      // the tab and its window, so tabs get this too (will-attach-webview).
+      disableHtmlFullscreenWindowResize: true,
     },
   });
 

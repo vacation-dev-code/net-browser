@@ -427,6 +427,7 @@ function peekPane() {
 // Pointer positions come from this page, and — over a loaded site,
 // where the <webview> swallows mouse events — from main.js.
 function onPointer(x) {
+  if (document.fullscreenElement) return; // a video fills the window: see below
   const width = $('stage').clientWidth;
   if (x < 0 || x > width) { hideSidebarSoon(); return; }
   const fromEdge = settings.paneSide === 'left' ? x : width - x;
@@ -441,6 +442,14 @@ function onPointer(x) {
   }
 }
 document.addEventListener('mousemove', (e) => onPointer(e.clientX - $('stage').getBoundingClientRect().left));
+// A page's full screen (YouTube's ⛶) fills this window, drawn above the
+// panes (main.js: disableHtmlFullscreenWindowResize). The pane stays
+// shut meanwhile, or macOS would float its traffic lights over the
+// video; a pinned pane comes back afterwards.
+document.addEventListener('fullscreenchange', () => {
+  clearTimeout(hideTimer);
+  setPaneOpen(!document.fullscreenElement && settings.panePinned);
+});
 // The right-side traffic lights are placed from the window's width.
 window.addEventListener('resize', () => { applyPaneWidth(); syncWindowButtons(); });
 
