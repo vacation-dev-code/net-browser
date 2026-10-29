@@ -86,6 +86,7 @@ function renderTabs() {
   // Show the right element: start page, or the active webview.
   const active = activeTab();
   startEl.classList.toggle('hidden', !(active && active.isStart));
+  requestAnimationFrame(restAICursor); // "Net." on a blank tab
   for (const tab of tabs) {
     if (tab.view) tab.view.classList.toggle('active', tab.id === activeId);
   }
@@ -163,6 +164,7 @@ function selectTab(id) {
     $('start-input').value = '';
     setTimeout(() => $('start-input').focus(), 0);
   }
+  clearAIMarks(); // Claude's note and highlight belonged to the other tab
   hideSidebarSoon();
   renderTabs();
 }
@@ -492,7 +494,34 @@ $('pane-resize').addEventListener('dblclick', () => {
   syncWindowButtons();
   saveSettings();
 });
-if (window.minimal) window.minimal.onGuestPointer(({ x }) => onPointer(x));
+if (window.minimal) window.minimal.onGuestPointer(({ x }) => { onPointer(x); keyboardFollows('page'); });
+
+// --- The keyboard follows the pointer -----------------------------------
+// Pointer onto the Claude pane: the terminal gets the keyboard; onto the
+// page: the page does — no click first. Claude's own cursor never moves
+// it (main.js forwards only the user's pointer). Over the tabs pane, or
+// while a menu, the URL bar, Help or a drag is open, nothing switches.
+let pointerZone = null; // 'claude' | 'page'
+function keyboardFollows(zone) {
+  if (zone === pointerZone) return;
+  const open = (id) => !$(id).classList.contains('hidden');
+  if (open('menu') || open('goto') || open('help') || resizing) return; // the next move switches
+  pointerZone = zone;
+  if (zone === 'claude') {
+    if (document.body.classList.contains('ai-open')) ai.term?.focus();
+    return;
+  }
+  const tab = activeTab();
+  if (!tab) return;
+  if (tab.isStart) $('start-input').focus();
+  else tab.view.focus();
+  window.minimal?.termLeave(); // Claude's actions now leave the keyboard on the page
+}
+document.addEventListener('mousemove', (e) => {
+  if (e.buttons) return; // selecting or dragging
+  if (e.target.closest('#ai-pane')) keyboardFollows('claude');
+  else if (e.target.closest('#stage') && !e.target.closest('#sidebar')) keyboardFollows('page');
+});
 
 // --- Platform ----------------------------------------------------------
 if (window.minimal && window.minimal.platform === 'linux') {
@@ -676,7 +705,43 @@ function moveAICursor({ x, y, duration = 300, note = '', box = null, click = fal
   clearTimeout(cursorTimers.idle);
   cursorTimers.idle = setTimeout(() => cursorEl.classList.add('idle'), 10000);
 }
-window.minimal?.onAICursor(moveAICursor);
+function clearAIMarks() {
+  clearTimeout(cursorTimers.box);
+  $('ai-note').classList.add('hidden');
+  $('ai-box').classList.add('hidden');
+}
+window.minimal?.onAICursor((move) => {
+  if (!move.click) cursorEl.classList.remove('resting');
+  moveAICursor(move);
+});
+
+// At rest, Claude's cursor is the full stop of "Net." on the start page:
+// in every window and every blank tab. From there it glides to whatever
+// Claude points at, and back when a blank tab shows again.
+function restAICursor() {
+  if (startEl.classList.contains('hidden')) {
+    if (cursorEl.classList.contains('resting')) cursorEl.classList.add('hidden');
+    return;
+  }
+  // The end of "Net", on its baseline: a zero-size inline box sits there.
+  const h1 = document.querySelector('#start h1');
+  const mark = document.createElement('span');
+  mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+  h1.append(mark);
+  const end = mark.getBoundingClientRect();
+  mark.remove();
+  const stage = $('stage').getBoundingClientRect();
+  clearAIMarks();
+  clearTimeout(cursorTimers.idle);
+  cursorEl.classList.remove('idle', 'flip-x', 'flip-y');
+  // The arrow is 16px tall from its tip: stand it on the baseline.
+  const wasHidden = cursorEl.classList.contains('hidden');
+  cursorEl.style.transitionDuration = wasHidden ? '0ms' : '400ms, 0.3s';
+  cursorEl.style.transform = `translate(${Math.round(end.left - stage.left + 4)}px, ${Math.round(end.top - stage.top - 16)}px)`;
+  cursorEl.classList.add('resting');
+  cursorEl.classList.remove('hidden');
+}
+new ResizeObserver(() => { if (cursorEl.classList.contains('resting')) restAICursor(); }).observe($('stage'));
 
 window.netAI = {
   state: () => ({

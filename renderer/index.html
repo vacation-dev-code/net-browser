@@ -100,7 +100,6 @@
       <button data-action="new-tab">New Tab</button>
       <button data-action="new-window">New Window</button>
       <button data-action="go-to-url">Go to URL…</button>
-      <button data-action="toggle-ai" id="ai-toggle">Show Claude</button>
       <hr>
       <div class="menu-label">Settings</div>
       <div class="menu-row">
@@ -108,24 +107,22 @@
         <span class="segmented"><button data-theme="system">Auto</button><button data-theme="light">Light</button><button data-theme="dark">Dark</button></span>
       </div>
       <div class="menu-row">
-        <span>Tabs pane</span>
-        <span class="segmented"><button data-side="left">Left</button><button data-side="right">Right</button></span>
-      </div>
-      <div class="menu-row">
         <span>Claude pane</span>
         <span class="segmented"><button data-ai-side="left">Left</button><button data-ai-side="right">Right</button></span>
+      </div>
+      <div class="menu-row">
+        <span>Tabs pane</span>
+        <span class="segmented"><button data-side="left">Left</button><button data-side="right">Right</button></span>
       </div>
       <div class="menu-row">
         <span>Transparency</span>
         <input id="glass-transparency" type="range" min="0" max="100" step="1" title="Tabs pane transparency">
       </div>
-      <div class="menu-row">
-        <span>Claude pane</span>
-        <span class="segmented"><button data-ai-side="left">Left</button><button data-ai-side="right">Right</button></span>
-      </div>
       <button id="pin-pane">Keep pane open: Off</button>
       <button id="ai-launch">Claude at launch: On</button>
       <button id="blocker-toggle">Ad blocker: …</button>
+      <hr>
+      <button data-action="toggle-ai" id="ai-toggle">Hide Claude</button>
     </div>
   </aside>
 

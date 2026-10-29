@@ -116,7 +116,7 @@ body.ai-open.ai-right #stage { left: 0; right: var(--ai-width); }
 /* New-tab page */
 #start { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--page); color: var(--text); }
 #start h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.5px; margin: 0 0 24px; }
-#start form { width: min(560px, 86vw); }
+#start form { width: min(560px, 86%); } /* of the page area, not the window: the Claude pane takes part of it */
 #start input { width: 100%; padding: 12px 18px; font-size: 16px; border-radius: 999px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); outline: none; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
 #start input:focus { border-color: #007aff; box-shadow: 0 0 0 3px rgba(0,122,255,0.15); }
 #start p { font-size: 13px; color: var(--page-muted); margin-top: 20px; text-align: center; }
@@ -323,7 +323,7 @@ body.ai-open #ai-pane { display: flex; }
    click, and can carry a glass note; a ring highlights what it points
    at. Positions are page-area pixels; transform keeps the motion smooth. */
 #ai-cursor {
-  position: absolute; left: 0; top: 0; z-index: 40; pointer-events: none;
+  position: absolute; left: 0; top: 0; z-index: 14; pointer-events: none; /* over the page, under the tabs pane (15) */
   transition-property: transform, opacity; transition-timing-function: cubic-bezier(0.3, 0.8, 0.25, 1), ease;
 }
 #ai-cursor.idle { opacity: 0.55; }
@@ -353,7 +353,7 @@ body.ai-open #ai-pane { display: flex; }
 #ai-cursor.flip-x #ai-note { left: auto; right: 10px; }
 #ai-cursor.flip-y #ai-note { top: auto; bottom: 10px; }
 #ai-box {
-  position: absolute; z-index: 39; pointer-events: none; border-radius: 10px;
+  position: absolute; z-index: 13; pointer-events: none; border-radius: 10px;
   background: rgba(217, 119, 87, 0.07);
   box-shadow: 0 0 0 2px var(--claude), 0 0 0 7px rgba(217, 119, 87, 0.22);
   transition: left 0.3s, top 0.3s, width 0.3s, height 0.3s;
