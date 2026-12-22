@@ -6,6 +6,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('minimal', {
   platform: process.platform,
   onMenuAction: (callback) => ipcRenderer.on('menu-action', (_event, action) => callback(action)),
+  newWindow: () => ipcRenderer.send('new-window'),
   getBlockerStatus: () => ipcRenderer.invoke('blocker-status'),
   setTheme: (theme) => ipcRenderer.invoke('set-theme', theme),
   toggleBlocker: () => ipcRenderer.invoke('toggle-blocker'),
@@ -19,16 +20,22 @@ contextBridge.exposeInMainWorld('minimal', {
   onGuestPointer: (callback) => ipcRenderer.on('guest-pointer', (_event, point) => callback(point)),
   setWindowButtons: (visible, side, paneWidth, inset, offsetLeft, offsetRight) =>
     ipcRenderer.invoke('window-buttons', { visible, side, paneWidth, inset, offsetLeft, offsetRight }),
-  // Claude pane: this window's terminal (ai/terminal.js) and Claude's
-  // cursor over the page (ai/browser-tools.js).
-  termStart: (cols, rows, restart = false) => ipcRenderer.invoke('term-start', { cols, rows, restart }),
-  termInput: (data) => ipcRenderer.send('term-input', data),
-  termResize: (cols, rows) => ipcRenderer.send('term-resize', { cols, rows }),
+  // Tabs pane → Archive: saved links, kept by main.js in archive.json.
+  archiveList: () => ipcRenderer.invoke('archive-list'),
+  archiveAdd: (link) => ipcRenderer.invoke('archive-add', link),
+  archiveRemove: (url) => ipcRenderer.invoke('archive-remove', url),
+  onArchiveChanged: (callback) => ipcRenderer.on('archive-changed', (_event, links) => callback(links)),
+  // Claude pane: this window's terminals, one per agent ('claude' or
+  // 'opencode', ai/terminal.js), and the agent's cursor over the page
+  // (ai/browser-tools.js).
+  termStart: (agent, cols, rows, restart = false) => ipcRenderer.invoke('term-start', { agent, cols, rows, restart }),
+  termInput: (agent, data) => ipcRenderer.send('term-input', agent, data),
+  termResize: (agent, cols, rows) => ipcRenderer.send('term-resize', { agent, cols, rows }),
   termFocus: (focused) => ipcRenderer.send('term-focus', focused),
   termLeave: () => ipcRenderer.send('term-leave'),
   termMenu: (hasSelection) => ipcRenderer.invoke('term-menu', hasSelection),
-  onTermData: (callback) => ipcRenderer.on('term-data', (_event, data) => callback(data)),
-  onTermExit: (callback) => ipcRenderer.on('term-exit', (_event, code) => callback(code)),
+  onTermData: (callback) => ipcRenderer.on('term-data', (_event, agent, data) => callback(agent, data)),
+  onTermExit: (callback) => ipcRenderer.on('term-exit', (_event, agent, code) => callback(agent, code)),
   readClipboard: () => ipcRenderer.invoke('clipboard-read'),
   writeClipboard: (text) => ipcRenderer.send('clipboard-write', text),
   onAICursor: (callback) => ipcRenderer.on('ai-cursor', (_event, move) => callback(move)),

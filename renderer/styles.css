@@ -237,8 +237,28 @@ body.mac #pane-top { padding-left: 80px; } /* room for the traffic lights — se
   align-items: center; justify-content: center; font-size: 16px; color: var(--text-muted);
 }
 .tab-row .close:hover { background: var(--hover); color: var(--text); }
+.tab-row .keep svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab-row .keep { margin-right: -8px; }
 .tab-row:hover .key { display: none; }
 .tab-row:hover .close { display: inline-flex; }
+
+/* Archive: one line when collapsed; open, it takes up to half the pane
+   and scrolls on its own, however many links it holds. */
+#archive { display: flex; flex-direction: column; gap: 6px; min-height: 0; max-height: 50%; flex: none; }
+#archive-toggle { width: 100%; align-items: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; }
+#archive-toggle:hover { background: var(--hover); color: var(--text); }
+#archive-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+#archive-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+#archive-body { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+#archive-filter { width: 100%; padding: 7px 12px; border: 0; border-radius: 10px; outline: none; font: inherit; font-size: 12px; background: var(--hover); color: var(--text); }
+#archive-filter:focus { box-shadow: 0 0 0 2px rgba(10, 124, 255, 0.5); }
+#archive-filter::placeholder { color: var(--text-muted); }
+#archive-list { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+/* The ⋯ menu opens over the archive, and its glass cannot blur what is in
+   the same pane: the rows would show through its text. */
+#sidebar:has(#menu:not(.hidden)) #archive { visibility: hidden; }
+#archive-list p { margin: 4px 12px 8px; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
+.archive-row { min-height: 32px; height: 32px; border-radius: 10px; content-visibility: auto; contain-intrinsic-size: auto 32px; }
 
 /* Footer, bottom: logo left, ⋯ right — sitting straight on the pane,
    no capsule and no divider line; ⋯ is its own small glass button. */
@@ -266,6 +286,7 @@ body.mac #pane-top { padding-left: 80px; } /* room for the traffic lights — se
 .segmented { display: inline-flex; background: var(--hover); border-radius: 10px; padding: 3px; box-shadow: inset 0 1px 2px var(--shade); }
 .segmented button { border: 0; background: transparent; font-size: 12px; padding: 4px 9px; border-radius: 8px; }
 .segmented button.selected { background: var(--layer); box-shadow: inset 0 1px 0 var(--highlight), var(--layer-shadow); }
+.segmented button:disabled { opacity: 0.4; cursor: default; }
 #glass-transparency { width: 110px; accent-color: #0a7cff; }
 
 /* ---- Claude pane -------------------------------------------------------
@@ -304,12 +325,12 @@ body.ai-open #ai-pane { display: flex; }
   box-shadow: inset 0 1px 0 var(--highlight), inset 0 -1px 0 var(--shade), var(--layer-shadow);
   -webkit-app-region: drag;
 }
-#ai-head button { -webkit-app-region: no-drag; width: 32px; height: 32px; }
+#ai-head button { -webkit-app-region: no-drag; }
+#ai-head .icon-btn { width: 32px; height: 32px; }
 #ai-head .icon-btn svg { width: 16px; height: 16px; }
 .ai-mark { width: 10px; height: 10px; border-radius: 50%; background: var(--claude); box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.22); }
-.ai-name { font-weight: 600; }
-.ai-sub { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #term { flex: 1; min-height: 0; padding: 10px 6px 10px 14px; }
+.term { height: 100%; }
 #term .xterm { height: 100%; }
 /* xterm draws its own slim scrollbar (coloured in renderer.js); the
    native one under it would show as a grey bar with arrows. */

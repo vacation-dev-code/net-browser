@@ -1,12 +1,13 @@
 # Net Browser v0.1
 
-A minimalist browser, versioned **0.1.0**, with **uBlock Origin / EasyList ad blocking** — the real filter lists, not a hand-written lookalike. macOS first, Arch Linux supported too: see [README-arch.md](README-arch.md) for the Arch install, PKGBUILD, and how liquid glass works there without macOS vibrancy.
+A keyboard-first antifingerprinting agentic archive browser, versioned **0.1.0**, with **uBlock Origin / EasyList ad blocking** — the real filter lists, not a hand-written lookalike. macOS first, Arch Linux supported too: see [README-arch.md](README-arch.md) for the Arch install, PKGBUILD, and how liquid glass works there without macOS vibrancy.
 
 ## What v0.1 is
 
 - **No top bar — one floating liquid-glass tabs pane** — all of the browser's chrome lives in a glass panel that stays off-screen until your mouse touches the window edge, then slides out over the page. It is layered: a frosted nav capsule up top (back, reload, forward), your tabs in the middle (the active one raised as its own glass chip), and the logo plus a round ⋯ button at the bottom. No window buttons — close the window from your window manager, or quit with `⌘Q` / `Ctrl+Q`. On macOS the traffic lights move into the pane while it is open.
-- **Claude pane** — a terminal docked beside the page, about a quarter of the window, running [Claude Code](https://claude.com/claude-code) from the moment the app opens. Claude can read the page you are on, point at things with its own labelled cursor, and click, type and navigate for you. Ask it to explain a site or teach you how to do something, and it shows you where to click, step by step. See [The Claude pane](#the-claude-pane).
-- **Settings in ⋯** — Theme (Auto / Light / Dark — also switches websites that support dark mode), Claude pane (Left / Right), Tabs pane (Left / Right), Transparency, Keep pane open, Claude at launch. They survive restarts. Show / Hide Claude is the last item.
+- **Claude pane** — a terminal docked beside the page, about a quarter of the window, running [Claude Code](https://claude.com/claude-code) from the moment the app opens. Claude can read the page you are on, point at things with its own labelled cursor, and click, type and navigate for you. Ask it to explain a site or teach you how to do something, and it shows you where to click, step by step. The pane's header switches between Claude and [opencode](https://opencode.ai). See [The Claude pane](#the-claude-pane).
+- **Archive** — a collapsible list of saved links under your tabs. Hover a tab and press its box icon to save the link and close the tab, or right-click any link → Save Link to Archive. Click a saved link to open it in a new tab; it stays until you press its ×. Only the address, title and date are kept (`archive.json` in userData): no page, icon or cache, so hundreds of links cost next to nothing. There is no limit, and a filter box finds them.
+- **Settings in ⋯** — Ad blocker (Off / On), Claude pane (Left / Right), Claude at launch (Off / On), Keep pane open (Off / On), Tabs pane (Left / Right), Theme (Auto / Light / Dark — also switches websites that support dark mode), Transparency. They survive restarts. Show / Hide for the Claude pane is the last item.
 - **Right-click menu** — on a link: Open Link in New Tab (opens in the background; the pane peeks open to show it), Copy Link. On selected text: Copy. In a text field: Cut / Copy / Paste. Links that ask for a new window (`target=_blank`, `window.open`) open as tabs.
 - **No address bar, on purpose** — navigate from the new-tab page, `⌘L`, or ⋯ → Go to URL….
 - **Video full screen fills the page area** — a video's full screen (YouTube's ⛶, `F` or a double-click, and players embedded in other sites) fills the page area, like a Mac app with a sidebar: the Claude pane and the tabs pane stay, and the window stays a window — on macOS the menu bar stays and no new Space opens; on Hyprland the window keeps its tile. `Esc` leaves. For the whole screen, add View → Toggle Full Screen (`⌃⌘F` / `F11`). How: [tab-preload.js](tab-preload.js).
@@ -47,7 +48,9 @@ That is the obvious v0.2 fork: a Firefox edition of Minimal with full uBlock Ori
 
 A real terminal (xterm.js on a pty) docked on the left, opposite the tabs pane, about a quarter of the window. It starts Claude Code when Net Browser opens, with Net Browser's browser tools attached. When Claude exits, you are left in your own shell in the same pane, so it is a full terminal, not a chat box. `Ctrl+\`` (`⌃\`` on macOS) hides and shows it; hiding keeps the session running. ↻ in its header starts Claude again.
 
-**Needs Claude Code installed and signed in**: `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once in any terminal to log in. Net Browser finds it through your login shell's `PATH`; set `NET_BROWSER_CLAUDE=/path/to/claude` to use a different one. Without it, the pane says how to install it and opens your shell.
+**Needs Claude Code installed and signed in**: `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once in any terminal to log in. The first time, Claude asks whether to trust its folder (an empty one Net Browser made, `claude-workspace`) with **No, exit** preselected: choose *Yes*, or it quits to the shell. Net Browser finds it through your login shell's `PATH`; set `NET_BROWSER_CLAUDE=/path/to/claude` to use a different one. Without it, the pane says how to install it and opens your shell.
+
+**opencode instead of Claude:** the Claude / opencode switch in the pane's header changes which one shows. Each keeps its own running session, so switching back finds the conversation where you left it; Net Browser reopens with the one you used last. opencode (v2, tested with 2.6) gets the same nine tools and the same ask-first rules, its cursor is tagged **opencode**, and it uses the logins and model you already set up. Because opencode has no flag to ignore your own setup, Net Browser gives it a separate config folder (`opencode-config` in userData) and a private server (`--standalone`): your MCP servers, plugins and TUI settings from `~/.config/opencode` are not loaded. `opencode.json` there is rewritten at each start; `cli.json` is yours to edit. `NET_BROWSER_OPENCODE=/path/to/opencode` picks another build.
 
 **What Claude can do in the browser** (the `net-browser` MCP tools, in `ai/browser-tools.js`), always in the active tab of its own window:
 
@@ -73,7 +76,7 @@ A real terminal (xterm.js on a pty) docked on the left, opposite the tabs pane, 
 
 **Terminal keys:** on Linux, copy and paste are `Ctrl+Shift+C` / `Ctrl+Shift+V` (plain `Ctrl+C` interrupts), and while the terminal has focus the browser's `Ctrl` shortcuts (`W`, `R`, `L`, `T`, `N`) go to the terminal instead. `Ctrl+1…9`, `Ctrl+\`` and `Ctrl+Q` still work. On macOS, `⌘C` / `⌘V` as usual. Right-click for Copy / Paste / Clear. Links Claude prints open as tabs when clicked.
 
-**Memory:** a Claude Code session uses about 200–400 MB while it runs (measured Oct 2026), on top of the browser. Windows opened with New Window start without the pane, so they don't each start a session; `Ctrl+\`` starts one there.
+**Memory:** the second agent starts only when you first switch to it. A Claude Code session uses about 200–400 MB while it runs (measured Oct 2026), on top of the browser. Windows opened with New Window start without the pane, so they don't each start a session; `Ctrl+\`` starts one there.
 
 **Limits in v0.1:** Claude reads the page's main frame, not inside iframes. The pane is fixed at about a quarter of the window (at least 320 px, at most 45%). Tested on Arch Linux with Claude Code 2.1 (Oct 2026); the macOS build has not been run yet.
 
@@ -85,7 +88,7 @@ cd net-browser
 ./net.sh     # first run installs dependencies, then starts the browser
 ```
 
-Needs Node.js and npm — macOS: `brew install node`; Arch: `bash arch/install-arch.sh` installs them for you (see [README-arch.md](README-arch.md)). `./net.sh` is just `npm install` (on first run, and after a `git pull` changes the dependencies) and `npm start`, if you prefer to type those. For the Claude pane, also install Claude Code (see above).
+Needs Node.js and npm — macOS: `brew install node`; Arch: `bash arch/install-arch.sh` installs them for you (see [README-arch.md](README-arch.md)). `./net.sh` is just `npm install` (on first run, and after a `git pull` changes the dependencies) and `npm start`, if you prefer to type those. If you update while Net is running, Net notices and offers to restart: closing one window or launching it again is not a restart, because one process serves every window. For the Claude pane, also install Claude Code (see above).
 
 The first launch downloads Electron's binary and the filter lists (about 7 MB, then cached), so it needs a network connection.
 
@@ -93,7 +96,7 @@ Tested on Arch Linux with Electron 45 (Oct 2026): inside a tab, the blocker canc
 
 ## Test YouTube blocking
 
-1. `npm start`, confirm the ⋯ menu says "Ad blocker: On" and no yellow warning bar appears.
+1. `npm start`, confirm Ad blocker is On in the ⋯ menu and no yellow warning bar appears.
 2. Open youtube.com, play a video that normally shows a pre-roll ad.
 3. What to expect in v0.1: most pre-roll/mid-roll ads blocked. If an ad slips through on a new YouTube experiment, the lists may not have caught up yet — delete `adblocker-engine.bin` from the userData folder to fetch the newest lists before the weekly refresh.
 4. To compare against the strongest option, open the same video in Firefox + full uBlock Origin. If that difference matters to your users, that is the signal to build the Firefox edition next.
@@ -115,12 +118,12 @@ Shortcuts are native menu accelerators in `main.js`, so they work even when a we
 ## File map — v0.1
 
 ```
-package.json                  version 0.1.0, electron ^45, @ghostery/adblocker-electron, xterm.js, node-pty
+package.json                  version 0.1.0, electron ^45.8, @ghostery/adblocker-electron, xterm.js, node-pty
 main.js                       window, native menu, ad blocker on the tabs' session
 preload.js                    UI-only bridge (pages get no Node access)
 tab-preload.js                pages' full screen fills the page area (every tab and iframe)
 ai/
-  terminal.js                 the Claude pane's pty: Claude Code, then your shell
+  terminal.js                 the Claude pane's ptys: Claude Code or opencode, then your shell
   browser-tools.js            Claude's browser tools (MCP over a private Unix socket)
   mcp-bridge.js               what Claude Code runs to reach them (stdio ↔ socket)
 renderer/

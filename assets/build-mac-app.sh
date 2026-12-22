@@ -15,7 +15,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 [[ "$(uname)" == "Darwin" ]] || { echo "Net.app is macOS-only (Linux: see arch/)." >&2; exit 1; }
-[[ -d node_modules/electron/dist/Electron.app ]] || npm install
+# npm install alone no longer fetches Electron itself: install-electron does.
+[[ -d node_modules/electron/dist/Electron.app ]] || { npm install && npx install-electron; }
 [[ -f assets/Net.icns ]] || bash assets/make-icns.sh
 
 APP="dist/Net.app"

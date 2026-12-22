@@ -36,6 +36,7 @@
 
 const { app, BrowserWindow, Menu, session, ipcMain, clipboard, nativeTheme, dialog } = require('electron');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const { ElectronBlocker } = require('@ghostery/adblocker-electron');
 const browserTools = require('./ai/browser-tools');
@@ -55,7 +56,7 @@ app.setPath('userData', path.join(app.getPath('appData'), 'net-browser'));
 // fighting the first over the same cookies and storage.
 const primary = app.requestSingleInstanceLock();
 if (!primary) app.quit();
-app.on('second-instance', () => app.whenReady().then(() => createWindow()));
+app.on('second-instance', () => app.whenReady().then(() => openWindow()));
 const ICON = path.join(__dirname, 'assets', 'net-icon-1024.png');
 
 const PARTITION = 'persist:minimal';
@@ -97,6 +98,42 @@ function recordTitle(url, title) {
     entry.title = title;
     historyChanged();
   }
+}
+
+// --- Archive -------------------------------------------------------------
+// Links saved from the tabs pane, newest first, in userData/archive.json.
+// Only address, title and date: no page, icon or cache is kept, so there
+// is no cap and hundreds cost nothing. Unlike history these are the
+// user's own, so each change is written at once, and to a temporary file
+// first — a crash mid-write cannot lose the list.
+let archive = [];
+const archivePath = () => path.join(app.getPath('userData'), 'archive.json');
+const isLink = (link) => /^https?:\/\//i.test(link?.url);
+function loadArchive() {
+  let raw;
+  try { raw = fs.readFileSync(archivePath(), 'utf8'); } catch { return; } // none yet
+  try {
+    archive = JSON.parse(raw).filter(isLink);
+  } catch (err) {
+    // Unreadable: set it aside rather than overwrite it on the next save.
+    const aside = `${archivePath()}.unreadable-${Date.now()}`;
+    fs.renameSync(archivePath(), aside);
+    console.error(`Net: archive.json could not be read (${err.message}); kept as ${aside}`);
+  }
+}
+function saveArchive(links) {
+  const temp = `${archivePath()}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(links, null, 1));
+  fs.renameSync(temp, archivePath());
+  archive = links; // only once it is safely on disk
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('archive-changed', archive);
+}
+// One entry per address: archiving it again moves it to the top.
+function archiveLink(link) {
+  if (!isLink(link)) return false;
+  const url = String(link.url);
+  saveArchive([{ url, title: String(link.title || '').slice(0, 300), time: Date.now() }, ...archive.filter((a) => a.url !== url)]);
+  return true;
 }
 
 async function loadBlocker() {
@@ -172,6 +209,7 @@ app.on('web-contents-created', (_event, contents) => {
     if (params.linkURL) {
       items.push(
         { label: 'Open Link in New Tab', click: () => ui()?.send('open-in-new-tab', params.linkURL, { background: true }) },
+        { label: 'Save Link to Archive', enabled: isLink({ url: params.linkURL }), click: () => archiveLink({ url: params.linkURL, title: params.linkText.trim() }) },
         { label: 'Copy Link', click: () => clipboard.writeText(params.linkURL) },
       );
     }
@@ -213,6 +251,54 @@ app.on('web-contents-created', (_event, contents) => {
     return { action: 'deny' };
   });
 });
+
+// --- Updated while running -----------------------------------------------
+// A window reads preload.js and renderer/ from disk when it opens, but
+// this process keeps the code it started with. After a git pull or an
+// npm install, a new window would be new UI on an old main process, and
+// where the two no longer agree, things fail silently (the agents' pane
+// stays blank). So: remember what we started from, and once the files
+// differ, offer a restart instead of opening such a window.
+function codeFingerprint() {
+  const hash = crypto.createHash('sha256');
+  const add = (file) => {
+    const full = path.join(__dirname, file);
+    if (fs.statSync(full).isDirectory()) for (const name of fs.readdirSync(full).sort()) add(path.join(file, name));
+    else hash.update(file).update('\0').update(fs.readFileSync(full));
+  };
+  try {
+    for (const file of ['package.json', 'main.js', 'preload.js', 'tab-preload.js', 'ai', 'renderer']) add(file);
+  } catch { return null; } // mid-update: a file is missing right now
+  return hash.digest('hex');
+}
+const startedFrom = codeFingerprint();
+let askingRestart = false;
+
+// Every window after the first comes through here.
+async function openWindow() {
+  if (codeFingerprint() === startedFrom) return createWindow();
+  if (askingRestart) return;
+  askingRestart = true;
+  const options = {
+    type: 'info',
+    buttons: ['Restart Net', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+    message: 'Net has been updated',
+    detail: 'Restart to finish, before opening another window. Open tabs and the Claude pane\'s sessions will close; logins, history, settings and your archive are kept.',
+  };
+  const win = targetWindow();
+  try {
+    if (win?.isMinimized()) win.restore();
+    win?.focus();
+    const { response } = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+    if (response !== 0) return;
+    app.relaunch();
+    app.quit();
+  } finally {
+    askingRestart = false;
+  }
+}
 
 function createWindow({ launch = false } = {}) {
   const isLinux = process.platform === 'linux';
@@ -351,7 +437,7 @@ function buildMenu() {
       label: 'File',
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => send('new-tab') },
-        { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => createWindow() },
+        { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => openWindow() },
         { label: 'Go to URL…', accelerator: 'CmdOrCtrl+L', click: () => send('go-to-url') },
         { type: 'separator' },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => send('close-tab') },
@@ -409,6 +495,7 @@ function buildMenu() {
 app.whenReady().then(async () => {
   if (!primary) return; // quitting: the running Net opens the window
   loadHistory();
+  loadArchive();
   buildMenu();
 
   // Every tab's full screen fills the page area, beside the panes.
@@ -432,6 +519,14 @@ app.whenReady().then(async () => {
     console.error('Net Browser: Claude browser tools failed to start:', err.message);
   }
   terminal.attach({ mcpConfig: browserTools.mcpConfig });
+
+  // ⋯ → New Window.
+  ipcMain.on('new-window', () => openWindow());
+
+  // Tabs pane → Archive.
+  ipcMain.handle('archive-list', () => archive);
+  ipcMain.handle('archive-add', (_event, link) => archiveLink(link));
+  ipcMain.handle('archive-remove', (_event, url) => saveArchive(archive.filter((a) => a.url !== url)));
 
   // Renderer asks: is the blocker actually on, and what is it?
   ipcMain.handle('blocker-status', blockerStatus);
@@ -474,7 +569,9 @@ app.whenReady().then(async () => {
   createWindow({ launch: true });
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow({ launch: true });
+    if (BrowserWindow.getAllWindows().length > 0) return;
+    if (codeFingerprint() === startedFrom) createWindow({ launch: true });
+    else openWindow();
   });
 });
 
