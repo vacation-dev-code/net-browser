@@ -31,9 +31,14 @@ button { font: inherit; color: inherit; cursor: pointer; }
   --claude: #d97757;
   --ai-tint: rgba(255, 255, 255, 0.70);
   --ai-backdrop: #ececf0;
+  --agent-menu: #fcfcfe;
   --text: #1d1d1f;
   --text-muted: rgba(60, 60, 67, 0.62);
-  --tint: rgba(255, 255, 255, 0.34);
+  /* --glass-opacity: 0…1, from ⋯ → Settings → Transparency (renderer.js).
+     It scales the pane's tint only; blur, rim and shadow stay, so even
+     at 0 the pane still reads as glass. Default 0.34 = the original look. */
+  --glass-opacity: 0.34;
+  --tint: rgba(255, 255, 255, calc(0.02 + 0.94 * var(--glass-opacity)));
   --layer: rgba(255, 255, 255, 0.52);
   --hover: rgba(255, 255, 255, 0.38);
   --sheen: rgba(255, 255, 255, 0.45);
@@ -55,7 +60,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   :root {
     --text: #f5f5f7;
     --text-muted: rgba(235, 235, 245, 0.55);
-    --tint: rgba(36, 36, 42, 0.46);
+    --tint: rgba(36, 36, 42, calc(0.16 + 0.88 * var(--glass-opacity)));
     --layer: rgba(255, 255, 255, 0.11);
     --hover: rgba(255, 255, 255, 0.09);
     --sheen: rgba(255, 255, 255, 0.10);
@@ -74,6 +79,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
     --warn-text: #f5d77a;
     --ai-tint: rgba(30, 30, 35, 0.74);
     --ai-backdrop: #0e0e10;
+    --agent-menu: #2c2c32;
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -112,13 +118,28 @@ body.ai-open.ai-right #stage { left: 0; right: var(--ai-width); }
 /* New-tab page */
 #start { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--page); color: var(--text); }
 #start h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.5px; margin: 0 0 24px; }
-#start h1 span { font-size: 13px; font-weight: 400; color: var(--page-muted); border: 1px solid var(--field-border); border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
-#start form { width: min(560px, 86vw); }
+#start form { width: min(560px, 86%); } /* of the page area, not the window: the Claude pane takes part of it */
 #start input { width: 100%; padding: 12px 18px; font-size: 16px; border-radius: 999px; border: 1px solid var(--field-border); background: var(--field); color: var(--text); outline: none; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
 #start input:focus { border-color: #007aff; box-shadow: 0 0 0 3px rgba(0,122,255,0.15); }
 #start p { font-size: 13px; color: var(--page-muted); margin-top: 20px; text-align: center; }
 #start kbd { font-family: inherit; background: rgba(127,127,127,0.18); padding: 1px 6px; border-radius: 4px; }
-#start .blocker-note { max-width: 560px; line-height: 1.5; }
+
+/* Help sheet (Help menu): a glass card over a dimmed window */
+#help { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.28); }
+.help-card {
+  position: relative; width: min(460px, 90vw); max-height: 86vh; overflow-y: auto; padding: 22px 26px;
+  border-radius: 24px; color: var(--text); font-size: 13px; line-height: 1.5;
+  background: radial-gradient(120% 50% at 0% 0%, var(--sheen), transparent 60%), var(--menu-tint);
+  backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--highlight), inset 0 -1px 0 var(--shade), var(--shadow);
+}
+.help-card h2 { margin: 0 0 6px; font-size: 20px; }
+.help-card h3 { margin: 18px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--text-muted); }
+.help-card p { margin: 0; color: var(--text-muted); }
+#help-close { position: absolute; top: 12px; right: 12px; }
+.shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
+.shortcuts dt { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.shortcuts dd { margin: 0; }
 
 /* ---- Tabs pane, layer 1: the floating glass panel ---------------------
    Right edge by default, left with body.pane-left (⋯ → Settings).
@@ -140,6 +161,13 @@ body.ai-open.ai-right #stage { left: 0; right: var(--ai-width); }
   transform: translateX(calc(100% + var(--pane-inset) + 80px));
   transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
+/* Expandable: the inner edge is a drag handle for the pane's width.
+   While dragging, a shield over the whole window keeps the pointer
+   events in this page (a <webview> under the pointer would take them). */
+#pane-resize { position: absolute; top: 28px; bottom: 28px; left: -4px; width: 10px; cursor: col-resize; z-index: 2; }
+body.pane-left #pane-resize { left: auto; right: -4px; }
+body.resizing-pane::after { content: ''; position: fixed; inset: 0; z-index: 40; cursor: col-resize; }
+body.resizing-pane #sidebar { transition: none; }
 body.pane-left #sidebar { right: auto; left: var(--pane-inset); transform: translateX(calc(-100% - var(--pane-inset) - 80px)); }
 #sidebar.open, body.pane-left #sidebar.open { transform: none; }
 /* Gradient rim: bright where light catches the top-left and bottom-
@@ -175,7 +203,8 @@ body.pane-left #sidebar { right: auto; left: var(--pane-inset); transform: trans
 #pane-top { display: flex; align-items: center; }
 #sidebar.open #pane-top { -webkit-app-region: drag; }
 #pane-top button { -webkit-app-region: no-drag; }
-body.mac #pane-top { padding-left: 68px; } /* room for the traffic lights */
+body:not(.linux) .linux-only { display: none; } /* Help: Super+H is Linux's (⌘H is Hide on macOS) */
+body.mac #pane-top { padding-left: 80px; } /* room for the traffic lights — see 'window-buttons' in main.js */
 .nav { flex: 1; height: 44px; justify-content: space-around; padding: 0 8px; }
 
 /* Tabs */
@@ -198,6 +227,10 @@ body.mac #pane-top { padding-left: 68px; } /* room for the traffic lights */
   font-size: 11px; font-weight: 700; background: var(--hover); color: var(--text-muted);
   box-shadow: inset 0 1px 0 var(--highlight);
 }
+/* Site icon on a neutral chip: sites hand dark-mode icons (light glyphs)
+   to dark mode, so a fixed white chip would hide them. */
+.tab-row .avatar.has-icon, .tab-row.active .avatar.has-icon { background: var(--layer); box-shadow: inset 0 1px 0 var(--highlight), var(--layer-shadow); }
+.tab-row .avatar img { width: 18px; height: 18px; object-fit: contain; }
 .tab-row.active .avatar { background: linear-gradient(140deg, #6fd3ff, #0a7cff 60%, #4b4bff); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 3px 10px rgba(10,124,255,0.45); }
 .tab-row .title { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .tab-row .key { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -206,8 +239,28 @@ body.mac #pane-top { padding-left: 68px; } /* room for the traffic lights */
   align-items: center; justify-content: center; font-size: 16px; color: var(--text-muted);
 }
 .tab-row .close:hover { background: var(--hover); color: var(--text); }
+.tab-row .keep svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab-row .keep { margin-right: -8px; }
 .tab-row:hover .key { display: none; }
 .tab-row:hover .close { display: inline-flex; }
+
+/* Archive: one line when collapsed; open, it takes up to half the pane
+   and scrolls on its own, however many links it holds. */
+#archive { display: flex; flex-direction: column; gap: 6px; min-height: 0; max-height: 50%; flex: none; }
+#archive-toggle { width: 100%; align-items: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; }
+#archive-toggle:hover { background: var(--hover); color: var(--text); }
+#archive-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.15s; }
+#archive-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+#archive-body { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+#archive-filter { width: 100%; padding: 7px 12px; border: 0; border-radius: 10px; outline: none; font: inherit; font-size: 12px; background: var(--hover); color: var(--text); }
+#archive-filter:focus { box-shadow: 0 0 0 2px rgba(10, 124, 255, 0.5); }
+#archive-filter::placeholder { color: var(--text-muted); }
+#archive-list { overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
+/* The ⋯ menu opens over the archive, and its glass cannot blur what is in
+   the same pane: the rows would show through its text. */
+#sidebar:has(#menu:not(.hidden)) #archive { visibility: hidden; }
+#archive-list p { margin: 4px 12px 8px; font-size: 12px; line-height: 1.4; color: var(--text-muted); }
+.archive-row { min-height: 32px; height: 32px; border-radius: 10px; content-visibility: auto; contain-intrinsic-size: auto 32px; }
 
 /* Footer, bottom: logo left, ⋯ right — sitting straight on the pane,
    no capsule and no divider line; ⋯ is its own small glass button. */
@@ -235,6 +288,7 @@ body.mac #pane-top { padding-left: 68px; } /* room for the traffic lights */
 .segmented { display: inline-flex; background: var(--hover); border-radius: 10px; padding: 3px; box-shadow: inset 0 1px 2px var(--shade); }
 .segmented button { border: 0; background: transparent; font-size: 12px; padding: 4px 9px; border-radius: 8px; }
 .segmented button.selected { background: var(--layer); box-shadow: inset 0 1px 0 var(--highlight), var(--layer-shadow); }
+.segmented button:disabled { opacity: 0.4; cursor: default; }
 #glass-transparency { width: 110px; accent-color: #0a7cff; }
 
 /* ---- Claude pane -------------------------------------------------------
@@ -273,12 +327,54 @@ body.ai-open #ai-pane { display: flex; }
   box-shadow: inset 0 1px 0 var(--highlight), inset 0 -1px 0 var(--shade), var(--layer-shadow);
   -webkit-app-region: drag;
 }
-#ai-head button { -webkit-app-region: no-drag; width: 32px; height: 32px; }
+#ai-head button { -webkit-app-region: no-drag; }
+#ai-head .icon-btn { width: 32px; height: 32px; }
 #ai-head .icon-btn svg { width: 16px; height: 16px; }
-.ai-mark { width: 10px; height: 10px; border-radius: 50%; background: var(--claude); box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.22); }
-.ai-name { font-weight: 600; }
-.ai-sub { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Agent picker: the agent's name is the button; its menu drops from it. */
+#agent-button {
+  display: inline-flex; align-items: center; gap: 9px; height: 32px; margin-left: -7px; padding: 0 9px 0 7px;
+  border: 0; border-radius: 999px; background: transparent; font-weight: 600; transition: background 0.15s;
+}
+#agent-button:hover, #agent-button[aria-expanded="true"] { background: rgba(127, 127, 135, 0.16); }
+.agent-chevron, .agent-check { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.agent-chevron { width: 14px; height: 14px; stroke-width: 2.4; color: var(--text-muted); transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
+#agent-button[aria-expanded="true"] .agent-chevron { transform: rotate(180deg); }
+.agent-icon { position: relative; flex: none; width: 20px; height: 20px; border-radius: 7px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.18); }
+.agent-icon::after { content: ''; position: absolute; }
+.agent-icon.claude { background: linear-gradient(145deg, #eb9a7c, var(--claude) 60%, #c25f3e); }
+.agent-icon.claude::after { inset: 6px; border-radius: 50%; background: #fff; }
+.agent-icon.opencode { background: linear-gradient(145deg, #5a5a62, #2b2b30 60%, #18181b); }
+.agent-icon.opencode::after { inset: 5px 6px; border: 2px solid #fff; border-radius: 1.5px; }
+/* Opaque: glass inside glass cannot blur (backdrop-filter sees only
+   its own pane), and terminal text would show through. */
+#agent-menu {
+  position: absolute; top: 60px; left: 8px; z-index: 5; width: min(268px, calc(100% - 16px)); padding: 6px;
+  border-radius: 20px; background: radial-gradient(120% 70% at 0% 0%, var(--sheen), transparent 60%), var(--agent-menu);
+  box-shadow: inset 0 0 0 1px var(--rim-dim), inset 0 1px 0 var(--highlight), var(--shadow);
+  transform-origin: 28px 0; transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+/* Visibility waits only on the way out: opening, it must be focusable at once. */
+#agent-menu.closed { transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s 0.16s; visibility: hidden; opacity: 0; transform: translateY(-6px) scale(0.96); }
+#agent-menu button {
+  display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 10px; border: 0; border-radius: 14px;
+  background: transparent; text-align: left; outline: none; transition: background 0.12s;
+}
+#agent-menu button + button { margin-top: 2px; }
+#agent-menu button:hover, #agent-menu button:focus { background: rgba(127, 127, 135, 0.16); } /* --hover is white in light mode, as is this menu */
+#agent-button:focus-visible { outline: 2px solid rgba(10, 124, 255, 0.6); outline-offset: -2px; }
+#agent-menu .agent-icon { width: 28px; height: 28px; border-radius: 9px; }
+#agent-menu .claude.agent-icon::after { inset: 8.5px; }
+#agent-menu .opencode.agent-icon::after { inset: 7px 8.5px; }
+.agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.agent-text b { font-size: 13px; font-weight: 600; }
+.agent-text small { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agent-state { flex: none; font-size: 11px; color: var(--text-muted); }
+.agent-state.running::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 5px; border-radius: 50%; background: #30b158; vertical-align: 1px; }
+.agent-check { flex: none; width: 16px; height: 16px; stroke-width: 2.6; visibility: hidden; }
+#agent-menu [aria-checked="true"] .agent-check { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { #agent-menu, #agent-menu.closed, .agent-chevron { transition: none; } }
 #term { flex: 1; min-height: 0; padding: 10px 6px 10px 14px; }
+.term { height: 100%; }
 #term .xterm { height: 100%; }
 /* xterm draws its own slim scrollbar (coloured in renderer.js); the
    native one under it would show as a grey bar with arrows. */
@@ -292,7 +388,7 @@ body.ai-open #ai-pane { display: flex; }
    click, and can carry a glass note; a ring highlights what it points
    at. Positions are page-area pixels; transform keeps the motion smooth. */
 #ai-cursor {
-  position: absolute; left: 0; top: 0; z-index: 40; pointer-events: none;
+  position: absolute; left: 0; top: 0; z-index: 14; pointer-events: none; /* over the page, under the tabs pane (15) */
   transition-property: transform, opacity; transition-timing-function: cubic-bezier(0.3, 0.8, 0.25, 1), ease;
 }
 #ai-cursor.idle { opacity: 0.55; }
@@ -322,7 +418,7 @@ body.ai-open #ai-pane { display: flex; }
 #ai-cursor.flip-x #ai-note { left: auto; right: 10px; }
 #ai-cursor.flip-y #ai-note { top: auto; bottom: 10px; }
 #ai-box {
-  position: absolute; z-index: 39; pointer-events: none; border-radius: 10px;
+  position: absolute; z-index: 13; pointer-events: none; border-radius: 10px;
   background: rgba(217, 119, 87, 0.07);
   box-shadow: 0 0 0 2px var(--claude), 0 0 0 7px rgba(217, 119, 87, 0.22);
   transition: left 0.3s, top 0.3s, width 0.3s, height 0.3s;

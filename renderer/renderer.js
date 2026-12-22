@@ -74,11 +74,19 @@ function renderTabs() {
     const key = document.createElement('span');
     key.className = 'key';
     if (index < 9) key.textContent = MOD_LABEL + (index + 1);
+    // Save to the archive and close the tab: the page stops using memory.
+    const keep = document.createElement('span');
+    keep.className = 'close keep';
+    keep.title = 'Archive tab';
+    keep.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/></svg>';
+    keep.addEventListener('click', (e) => { e.stopPropagation(); archiveTab(tab); });
     const close = document.createElement('span');
     close.className = 'close';
     close.textContent = '×';
     close.addEventListener('click', (e) => { e.stopPropagation(); closeTab(tab.id); });
-    row.append(avatar, title, key, close);
+    row.append(avatar, title, key);
+    if (canArchive(tab)) row.append(keep);
+    row.append(close);
     row.addEventListener('click', () => selectTab(tab.id));
     list.appendChild(row);
   });
@@ -86,6 +94,7 @@ function renderTabs() {
   // Show the right element: start page, or the active webview.
   const active = activeTab();
   startEl.classList.toggle('hidden', !(active && active.isStart));
+  requestAnimationFrame(restAICursor); // "Net." on a blank tab
   for (const tab of tabs) {
     if (tab.view) tab.view.classList.toggle('active', tab.id === activeId);
   }
@@ -163,6 +172,7 @@ function selectTab(id) {
     $('start-input').value = '';
     setTimeout(() => $('start-input').focus(), 0);
   }
+  clearAIMarks(); // Claude's note and highlight belonged to the other tab
   hideSidebarSoon();
   renderTabs();
 }
@@ -202,22 +212,15 @@ document.addEventListener('click', () => $('menu').classList.add('hidden'));
 
 async function refreshBlockerUI() {
   if (window.minimal) blocker = await window.minimal.getBlockerStatus();
-  $('blocker-toggle').textContent =
-    'Ad blocker: ' + (blocker.present ? (blocker.enabled ? 'On' : 'Off') : 'Unavailable');
+  showSwitch('blocker', blocker.present ? blocker.enabled : null);
   $('blocker-warning').classList.toggle('hidden', blocker.present);
   $('help-blocker').textContent = blocker.present ? (blocker.enabled ? 'On' : 'Off') : 'Unavailable';
 }
-$('blocker-toggle').addEventListener('click', async () => {
-  if (window.minimal) blocker = await window.minimal.toggleBlocker();
-  const view = activeTab()?.view;
-  if (view && !activeTab().isStart) view.reload();
-  refreshBlockerUI();
-});
 
 function doMenuAction(action) {
   $('menu').classList.add('hidden');
   if (action === 'new-tab') newTab();
-  else if (action === 'new-window') window.open('index.html', '_blank');
+  else if (action === 'new-window') window.minimal?.newWindow();
   else if (action === 'close-tab') { const t = activeTab(); if (t) closeTab(t.id); }
   else if (action === 'go-to-url') showGoTo();
   else if (action === 'reload') { const v = activeTab()?.view; if (v) v.reload(); }
@@ -256,6 +259,70 @@ if (window.minimal) {
     if (background) peekPane();
   });
 }
+
+// --- Archive ------------------------------------------------------------
+// Links the user saved: address, title and date, kept by main.js in
+// archive.json and shared by every window. A row is text only — no
+// <webview>, no site icon request — so an archived site uses no memory
+// and touches no network until its row is clicked. Rows exist only while
+// the section is open, and off-screen ones are not laid out (styles.css).
+let archive = []; // { url, title, time }, newest first
+
+const canArchive = (tab) => !tab.isStart && /^https?:/i.test(tab.url || '');
+async function archiveTab(tab) {
+  // Close the tab only once the link is saved.
+  if (await window.minimal?.archiveAdd({ url: tab.url, title: tab.title })) closeTab(tab.id);
+}
+
+function renderArchive() {
+  const open = settings.archiveOpen;
+  $('archive-count').textContent = archive.length;
+  $('archive-toggle').setAttribute('aria-expanded', String(open));
+  $('archive-body').classList.toggle('hidden', !open);
+  const list = $('archive-list');
+  if (!open) { list.replaceChildren(); return; }
+  const words = $('archive-filter').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = archive.filter((link) => {
+    const text = `${link.title} ${link.url}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  const scroll = list.scrollTop;
+  list.replaceChildren(...found.map(archiveRow));
+  list.scrollTop = scroll;
+  if (!found.length) {
+    const empty = document.createElement('p');
+    empty.textContent = archive.length ? 'No matches.' : 'Nothing here yet. Hover a tab and press its box icon to archive it.';
+    list.append(empty);
+  }
+}
+function archiveRow(link) {
+  const row = document.createElement('button');
+  row.className = 'tab-row archive-row';
+  row.title = `${link.title || link.url}\n${link.url}`;
+  const title = document.createElement('span');
+  title.className = 'title';
+  title.textContent = link.title || link.url.replace(/^https?:\/\/(www\.)?/i, '');
+  const remove = document.createElement('span');
+  remove.className = 'close';
+  remove.title = 'Remove from archive';
+  remove.textContent = '×';
+  remove.addEventListener('click', (e) => { e.stopPropagation(); window.minimal.archiveRemove(link.url); });
+  row.append(title, remove);
+  row.addEventListener('click', () => newTab(link.url)); // stays archived until removed
+  return row;
+}
+$('archive-toggle').addEventListener('click', () => {
+  settings.archiveOpen = !settings.archiveOpen;
+  saveSettings();
+  renderArchive();
+});
+$('archive-filter').addEventListener('input', renderArchive);
+$('archive-filter').addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  e.target.value = '';
+  renderArchive();
+});
+window.minimal?.onArchiveChanged((links) => { archive = links; renderArchive(); });
 
 // --- Page zoom (View menu: ⌘0 / ⌘= / ⌘-) ----------------------------
 // Chrome's zoom steps. Chromium keeps zoom per site, so every tab on
@@ -319,7 +386,7 @@ $('start-form').addEventListener('submit', (e) => {
 const SETTINGS_KEY = 'net-browser.settings';
 // glassTransparency: 0 = solid pane, 100 = clear glass (blur only).
 // paneWidth: dragged with the pane's inner edge (see below).
-const settings = { paneSide: 'right', panePinned: false, theme: 'system', glassTransparency: 66, paneWidth: 264, aiSide: 'left', aiAtLaunch: true };
+const settings = { paneSide: 'right', panePinned: false, theme: 'system', glassTransparency: 66, paneWidth: 264, aiSide: 'left', aiAtLaunch: true, aiAgent: 'claude', archiveOpen: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY))); } catch {}
 
 function saveSettings() {
@@ -335,7 +402,7 @@ function applySettings() {
   });
   if (window.minimal) window.minimal.setTheme(settings.theme);
   $('pane-side-hint').textContent = settings.paneSide;
-  $('pin-pane').textContent = 'Keep pane open: ' + (settings.panePinned ? 'On' : 'Off');
+  showSwitch('panePinned', settings.panePinned);
   applyGlass();
   applyPaneWidth();
   if (settings.panePinned) setPaneOpen(true);
@@ -343,7 +410,7 @@ function applySettings() {
   document.querySelectorAll('[data-ai-side]').forEach((btn) => {
     btn.classList.toggle('selected', btn.dataset.aiSide === settings.aiSide);
   });
-  $('ai-launch').textContent = 'Claude at launch: ' + (settings.aiAtLaunch ? 'On' : 'Off');
+  showSwitch('aiAtLaunch', settings.aiAtLaunch);
   syncWindowButtons();
 }
 document.querySelectorAll('[data-side]').forEach((btn) => {
@@ -359,17 +426,41 @@ document.querySelectorAll('[data-theme]').forEach((btn) => {
     saveSettings();
     applySettings();
   });
-  document.querySelectorAll('[data-ai-side]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      settings.aiSide = btn.dataset.aiSide;
-      saveSettings();
-      applySettings();
-    });
-  });
-  $('ai-launch').addEventListener('click', () => {
-    settings.aiAtLaunch = !settings.aiAtLaunch;
+});
+document.querySelectorAll('[data-ai-side]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    settings.aiSide = btn.dataset.aiSide;
     saveSettings();
     applySettings();
+  });
+});
+// Off / On switches: Ad blocker, Claude at launch, Keep pane open.
+// null = not available: neither side lit, nothing to click.
+function showSwitch(name, on) {
+  document.querySelectorAll(`[data-switch="${name}"] button`).forEach((btn) => {
+    btn.classList.toggle('selected', btn.dataset.on === String(on));
+    btn.disabled = on === null;
+  });
+}
+document.querySelectorAll('[data-switch] button').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const name = btn.parentElement.dataset.switch;
+    const on = btn.dataset.on === 'true';
+    if (name === 'blocker') {
+      // Its state lives in main.js, for every window: ask before toggling.
+      blocker = await window.minimal.getBlockerStatus();
+      if (blocker.present && blocker.enabled !== on) {
+        await window.minimal.toggleBlocker();
+        const tab = activeTab();
+        if (tab && !tab.isStart) tab.view.reload();
+      }
+      refreshBlockerUI();
+      return;
+    }
+    settings[name] = on;
+    saveSettings();
+    applySettings();
+    if (name === 'panePinned' && !on) hideSidebarSoon();
   });
 });
 // Transparency slider: drives --glass-opacity, which scales the pane's
@@ -385,12 +476,6 @@ $('glass-transparency').addEventListener('input', (e) => {
 $('glass-transparency').addEventListener('change', saveSettings);
 // The slider sits in the ⋯ menu; a click on it must not close the menu.
 $('glass-transparency').addEventListener('click', (e) => e.stopPropagation());
-$('pin-pane').addEventListener('click', () => {
-  settings.panePinned = !settings.panePinned;
-  saveSettings();
-  applySettings();
-  if (!settings.panePinned) hideSidebarSoon();
-});
 
 // --- Tabs pane hover --------------------------------------------------
 // The pane opens when the pointer touches its window edge and slides
@@ -427,6 +512,7 @@ function peekPane() {
 // Pointer positions come from this page, and — over a loaded site,
 // where the <webview> swallows mouse events — from main.js.
 function onPointer(x) {
+  if (document.fullscreenElement) return; // a video fills the window: see below
   const width = $('stage').clientWidth;
   if (x < 0 || x > width) { hideSidebarSoon(); return; }
   const fromEdge = settings.paneSide === 'left' ? x : width - x;
@@ -441,6 +527,14 @@ function onPointer(x) {
   }
 }
 document.addEventListener('mousemove', (e) => onPointer(e.clientX - $('stage').getBoundingClientRect().left));
+// A page's full screen (YouTube's ⛶) fills this window, drawn above the
+// panes (main.js: disableHtmlFullscreenWindowResize). The pane stays
+// shut meanwhile, or macOS would float its traffic lights over the
+// video; a pinned pane comes back afterwards.
+document.addEventListener('fullscreenchange', () => {
+  clearTimeout(hideTimer);
+  setPaneOpen(!document.fullscreenElement && settings.panePinned);
+});
 // The right-side traffic lights are placed from the window's width.
 window.addEventListener('resize', () => { applyPaneWidth(); syncWindowButtons(); });
 
@@ -483,7 +577,34 @@ $('pane-resize').addEventListener('dblclick', () => {
   syncWindowButtons();
   saveSettings();
 });
-if (window.minimal) window.minimal.onGuestPointer(({ x }) => onPointer(x));
+if (window.minimal) window.minimal.onGuestPointer(({ x }) => { onPointer(x); keyboardFollows('page'); });
+
+// --- The keyboard follows the pointer -----------------------------------
+// Pointer onto the Claude pane: the terminal gets the keyboard; onto the
+// page: the page does — no click first. Claude's own cursor never moves
+// it (main.js forwards only the user's pointer). Over the tabs pane, or
+// while a menu, the URL bar, Help or a drag is open, nothing switches.
+let pointerZone = null; // 'claude' | 'page'
+function keyboardFollows(zone) {
+  if (zone === pointerZone) return;
+  const open = (id) => !$(id).classList.contains('hidden');
+  if (open('menu') || open('goto') || open('help') || agentMenuOpen() || resizing) return; // the next move switches
+  pointerZone = zone;
+  if (zone === 'claude') {
+    if (document.body.classList.contains('ai-open')) ai.term?.focus();
+    return;
+  }
+  const tab = activeTab();
+  if (!tab) return;
+  if (tab.isStart) $('start-input').focus();
+  else tab.view.focus();
+  window.minimal?.termLeave(); // Claude's actions now leave the keyboard on the page
+}
+document.addEventListener('mousemove', (e) => {
+  if (e.buttons) return; // selecting or dragging
+  if (e.target.closest('#ai-pane')) keyboardFollows('claude');
+  else if (e.target.closest('#stage') && !e.target.closest('#sidebar')) keyboardFollows('page');
+});
 
 // --- Platform ----------------------------------------------------------
 if (window.minimal && window.minimal.platform === 'linux') {
@@ -498,7 +619,13 @@ if (window.minimal && window.minimal.platform === 'darwin') document.body.classL
 
 // --- Claude pane -----------------------------------------------------------
 const isMac = window.minimal?.platform === 'darwin';
-const ai = { term: null, fit: null, exited: false };
+// One terminal per agent, made when first shown. ai.term and ai.fit are
+// the one on screen; the other keeps running behind it.
+const AGENT_NAMES = { claude: 'Claude', opencode: 'opencode' };
+const agents = { claude: { term: null, fit: null, exited: false }, opencode: { term: null, fit: null, exited: false } };
+if (!Object.hasOwn(agents, settings.aiAgent)) settings.aiAgent = 'claude';
+let agent = settings.aiAgent;
+let ai = agents[agent];
 const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 const TERM_THEMES = {
   light: {
@@ -517,11 +644,12 @@ const TERM_THEMES = {
 
 function setAIOpen(open) {
   document.body.classList.toggle('ai-open', open);
-  $('ai-toggle').textContent = open ? 'Hide Claude' : 'Show Claude';
+  showAgent();
   if (open) {
     startTerminal();
     setTimeout(() => { ai.fit?.fit(); ai.term?.focus(); }, 30);
   } else {
+    toggleAgentMenu(false);
     ai.term?.blur();
   }
   syncWindowButtons();
@@ -530,8 +658,66 @@ function toggleAI() {
   setAIOpen(!document.body.classList.contains('ai-open'));
 }
 
+// The agent picker: the pane header's name opens it. Arrows, Home, End and
+// Enter work in it; Esc, a click elsewhere or leaving the window close it.
+const agentItems = [...document.querySelectorAll('#agent-menu [data-agent]')];
+const agentMenuOpen = () => !$('agent-menu').classList.contains('closed');
+function toggleAgentMenu(open, { focusTerminal = false } = {}) {
+  if (open === agentMenuOpen()) return;
+  $('agent-menu').classList.toggle('closed', !open);
+  $('agent-menu').inert = !open; // closed, it is out of reach of Tab too
+  $('agent-button').setAttribute('aria-expanded', String(open));
+  if (open) {
+    for (const name of Object.keys(agents)) {
+      const { term, exited } = agents[name];
+      const state = document.querySelector(`[data-agent-state="${name}"]`);
+      state.textContent = !term ? '' : exited ? 'Ended' : 'Open';
+      state.classList.toggle('running', !!term && !exited);
+    }
+    agentItems.find((item) => item.dataset.agent === agent).focus();
+  } else if (focusTerminal) {
+    ai.term?.focus();
+  }
+}
+$('agent-button').addEventListener('click', () => toggleAgentMenu(!agentMenuOpen(), { focusTerminal: true }));
+$('agent-menu').addEventListener('keydown', (e) => {
+  const at = agentItems.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
+  if (to !== undefined) agentItems.at(to % agentItems.length).focus();
+  else if (e.key === 'Escape' || e.key === 'Tab') toggleAgentMenu(false, { focusTerminal: true });
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('#agent-menu, #agent-button')) toggleAgentMenu(false);
+});
+// A click in a page goes to its <webview>: here it only shows as lost focus.
+window.addEventListener('blur', () => toggleAgentMenu(false));
+
+function showAgent() {
+  const open = document.body.classList.contains('ai-open');
+  $('ai-toggle').textContent = `${open ? 'Hide' : 'Show'} ${AGENT_NAMES[agent]}`;
+  for (const name of Object.keys(agents)) $(`term-${name}`).classList.toggle('hidden', name !== agent);
+  $('agent-name').textContent = AGENT_NAMES[agent];
+  $('agent-icon').className = `agent-icon ${agent}`;
+  for (const item of agentItems) item.setAttribute('aria-checked', String(item.dataset.agent === agent));
+  // At rest, the cursor is the shown agent's; moving, whoever moves it.
+  if (cursorEl.classList.contains('resting')) $('ai-tag').textContent = AGENT_NAMES[agent];
+}
+function setAgent(name) {
+  if (name !== agent) {
+    agent = name;
+    ai = agents[name];
+    settings.aiAgent = name;
+    saveSettings();
+  }
+  setAIOpen(true); // shows it, starts it if needed, and gives it the keyboard
+}
+for (const item of agentItems) item.addEventListener('click', () => { toggleAgentMenu(false); setAgent(item.dataset.agent); });
+
 function startTerminal() {
   if (ai.term || !window.Terminal || !window.minimal) return;
+  const name = agent; // the agent this terminal belongs to, whichever shows later
   const term = new Terminal({
     allowTransparency: true,
     fontFamily: '"JetBrainsMono Nerd Font", "JetBrains Mono", "SF Mono", Menlo, "DejaVu Sans Mono", monospace',
@@ -542,12 +728,30 @@ function startTerminal() {
     macOptionIsMeta: true,
     theme: TERM_THEMES[darkScheme.matches ? 'dark' : 'light'],
   });
+  // Programs ask the terminal for its background (OSC 11) to pick light or
+  // dark colours. Ours is transparent, which xterm.js reports as black:
+  // answer with what shows through it, the pane's tint over its backdrop.
+  term.parser.registerOscHandler(11, (data) => {
+    if (data !== '?') return false;
+    const [r, g, b] = darkScheme.matches ? ['1a', '1a', '1e'] : ['f9', 'f9', 'fb'];
+    window.minimal.termInput(name, `\x1b]11;rgb:${r}${r}/${g}${g}/${b}${b}\x1b\\`);
+    return true;
+  });
+  // Programs can also ask to be told when light and dark switch (mode
+  // 2031), as opencode does, so ⋯ → Theme reaches them while they run.
+  let wantsScheme = false;
+  const sendScheme = () => window.minimal.termInput(name, `\x1b[?997;${darkScheme.matches ? 1 : 2}n`);
+  term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(2031)) wantsScheme = true; return false; });
+  term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => { if (params.includes(2031)) wantsScheme = false; return false; });
+  term.parser.registerCsiHandler({ prefix: '?', final: 'n' }, (params) => { if (params[0] !== 996) return false; sendScheme(); return true; });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon.WebLinksAddon((_event, uri) => newTab(uri)));
-  term.open($('term'));
+  const own = agents[name];
+  const box = $(`term-${name}`);
+  term.open(box);
   fit.fit();
-  Object.assign(ai, { term, fit });
+  Object.assign(own, { term, fit });
 
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== 'keydown' || isMac || !e.ctrlKey || !e.shiftKey || e.altKey) return true;
@@ -558,56 +762,60 @@ function startTerminal() {
     }
     if (e.code === 'KeyV') {
       e.preventDefault();
-      pasteIntoTerminal();
+      pasteIntoTerminal(term);
       return false;
     }
     return true;
   });
-  $('term').addEventListener('contextmenu', async (e) => {
+  box.addEventListener('contextmenu', async (e) => {
     e.preventDefault();
     const choice = await window.minimal.termMenu(term.hasSelection());
     if (choice === 'copy') window.minimal.writeClipboard(term.getSelection());
-    else if (choice === 'paste') pasteIntoTerminal();
+    else if (choice === 'paste') pasteIntoTerminal(term);
     else if (choice === 'clear') term.clear();
     term.focus();
   });
 
   term.onData((data) => {
-    if (ai.exited) restartTerminal();
-    else window.minimal.termInput(data);
+    if (own.exited) restartTerminal();
+    else window.minimal.termInput(name, data);
   });
-  term.onResize(({ cols, rows }) => window.minimal.termResize(cols, rows));
+  term.onResize(({ cols, rows }) => window.minimal.termResize(name, cols, rows));
   term.textarea.addEventListener('focus', () => window.minimal.termFocus(true));
   term.textarea.addEventListener('blur', () => window.minimal.termFocus(false));
-  window.minimal.onTermData((data) => term.write(data));
-  window.minimal.onTermExit(() => {
-    ai.exited = true;
-    term.write('\r\n\x1b[2m[Session ended. Press any key, or ↻ above, to start Claude again.]\x1b[0m\r\n');
+  window.minimal.onTermData((from, data) => { if (from === name) term.write(data); });
+  window.minimal.onTermExit((from) => {
+    if (from !== name) return;
+    own.exited = true;
+    term.write(`\r\n\x1b[2m[Session ended. Press any key, or ↻ above, to start ${AGENT_NAMES[name]} again.]\x1b[0m\r\n`);
   });
   new ResizeObserver(() => {
-    if (document.body.classList.contains('ai-open')) fit.fit();
-  }).observe($('term'));
+    if (box.clientWidth) fit.fit(); // not while hidden: it would shrink to nothing
+  }).observe(box);
   darkScheme.addEventListener('change', () => {
     term.options.theme = TERM_THEMES[darkScheme.matches ? 'dark' : 'light'];
+    if (wantsScheme && !own.exited) sendScheme();
   });
   startSession(false);
 }
 
 function startSession(restart) {
-  window.minimal.termStart(ai.term.cols, ai.term.rows, restart).catch((err) => {
-    ai.exited = true;
-    ai.term.write(`\r\n\x1b[31m${String(err.message).replace(/^Error invoking remote method 'term-start': (Error: )?/, '')}\x1b[0m\r\n`);
+  const own = ai;
+  window.minimal.termStart(agent, own.term.cols, own.term.rows, restart).catch((err) => {
+    own.exited = true;
+    own.term.write(`\r\n\x1b[31m${String(err.message).replace(/^Error invoking remote method 'term-start': (Error: )?/, '')}\x1b[0m\r\n`);
   });
 }
 
-async function pasteIntoTerminal() {
+async function pasteIntoTerminal(term) {
   const text = await window.minimal.readClipboard();
-  if (text) ai.term.paste(text);
+  if (text) term.paste(text);
 }
 
 function restartTerminal() {
   if (!ai.term) return startTerminal();
   ai.exited = false;
+  ai.term.write('\x1b[?2031l'); // the old program's request went with it
   ai.term.reset();
   startSession(true);
   ai.term.focus();
@@ -626,7 +834,7 @@ document.addEventListener('mousedown', (e) => {
 const cursorEl = $('ai-cursor');
 const cursorTimers = { note: null, box: null, idle: null };
 
-function moveAICursor({ x, y, duration = 300, note = '', box = null, click = false }) {
+function moveAICursor({ agent: mover, x, y, duration = 300, note = '', box = null, click = false }) {
   if (click) {
     cursorEl.classList.remove('clicking');
     void cursorEl.offsetWidth;
@@ -641,6 +849,7 @@ function moveAICursor({ x, y, duration = 300, note = '', box = null, click = fal
     void cursorEl.offsetWidth;
     cursorEl.style.opacity = '';
   }
+  if (mover) $('ai-tag').textContent = mover;
   const stage = $('stage');
   cursorEl.classList.remove('idle');
   cursorEl.style.transitionDuration = `${duration}ms, 0.3s`;
@@ -667,7 +876,44 @@ function moveAICursor({ x, y, duration = 300, note = '', box = null, click = fal
   clearTimeout(cursorTimers.idle);
   cursorTimers.idle = setTimeout(() => cursorEl.classList.add('idle'), 10000);
 }
-window.minimal?.onAICursor(moveAICursor);
+function clearAIMarks() {
+  clearTimeout(cursorTimers.box);
+  $('ai-note').classList.add('hidden');
+  $('ai-box').classList.add('hidden');
+}
+window.minimal?.onAICursor((move) => {
+  if (!move.click) cursorEl.classList.remove('resting');
+  moveAICursor(move);
+});
+
+// At rest, Claude's cursor is the full stop of "Net." on the start page:
+// in every window and every blank tab. From there it glides to whatever
+// Claude points at, and back when a blank tab shows again.
+function restAICursor() {
+  if (startEl.classList.contains('hidden')) {
+    if (cursorEl.classList.contains('resting')) cursorEl.classList.add('hidden');
+    return;
+  }
+  // The end of "Net", on its baseline: a zero-size inline box sits there.
+  const h1 = document.querySelector('#start h1');
+  const mark = document.createElement('span');
+  mark.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+  h1.append(mark);
+  const end = mark.getBoundingClientRect();
+  mark.remove();
+  const stage = $('stage').getBoundingClientRect();
+  clearAIMarks();
+  clearTimeout(cursorTimers.idle);
+  cursorEl.classList.remove('idle', 'flip-x', 'flip-y');
+  // The arrow is 16px tall from its tip: stand it on the baseline.
+  const wasHidden = cursorEl.classList.contains('hidden');
+  cursorEl.style.transitionDuration = wasHidden ? '0ms' : '400ms, 0.3s';
+  cursorEl.style.transform = `translate(${Math.round(end.left - stage.left + 4)}px, ${Math.round(end.top - stage.top - 16)}px)`;
+  cursorEl.classList.add('resting');
+  $('ai-tag').textContent = AGENT_NAMES[agent];
+  cursorEl.classList.remove('hidden');
+}
+new ResizeObserver(() => { if (cursorEl.classList.contains('resting')) restAICursor(); }).observe($('stage'));
 
 window.netAI = {
   state: () => ({
@@ -692,6 +938,9 @@ window.netAI = {
 
 // --- Boot ------------------------------------------------------------
 applySettings();
+showAgent();
 newTab();
 refreshBlockerUI();
+renderArchive();
+window.minimal?.archiveList().then((links) => { archive = links; renderArchive(); });
 if (settings.aiAtLaunch && new URLSearchParams(location.search).has('launch')) setAIOpen(true);

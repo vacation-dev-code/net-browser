@@ -11,7 +11,11 @@ bash arch/install-arch.sh
 ./net.sh
 ```
 
-That installs `nodejs`, `npm`, `git` with pacman, and runs `npm install` (bundled Electron + the ad blocker). The filter lists download on first launch. The browser itself is unchanged from the macOS v0.1: no top bar, one hidden tabs pane (left or right) holding back / reload / forward, the tabs and ⋯, no address bar, uBlock Origin / EasyList ad blocking on every tab, and the Claude pane (a terminal running Claude Code beside the page, which needs Claude Code installed — see the main README).
+That installs `nodejs`, `npm`, `git` with pacman, runs `npm install` (bundled Electron + the ad blocker), and adds **Net** to your app list (Omarchy's launcher, GNOME, KDE…) with its icon. The filter lists download on first launch. The browser itself is unchanged from the macOS v0.1: no top bar, one hidden tabs pane (left or right) holding back / reload / forward, the tabs and ⋯, no address bar, uBlock Origin / EasyList ad blocking on every tab, and the Claude pane (a terminal running Claude Code beside the page, which needs Claude Code installed — see the main README).
+
+### In the app list
+
+`bash arch/add-to-app-list.sh` (run by `install-arch.sh`) writes `~/.local/share/applications/net-browser.desktop` and its icon, pointing at this folder's `net.sh` — so a `git pull` updates what the app list opens, and moving the folder means running it again. `--remove` takes it out. No root needed. Launching Net while it is already open opens a new window in it, as Chrome does, rather than a second browser on the same profile.
 
 ## Proper package (optional)
 
@@ -61,11 +65,14 @@ On macOS, Net Browser gets glass from the window system (`vibrancy: 'sidebar'` i
 
 Same actions as macOS, with Ctrl instead of ⌘: `Ctrl+T` new tab, `Ctrl+W` close tab, `Ctrl+L` go to URL, `Ctrl+R` reload, `Ctrl+[` / `Ctrl+]` back / forward, `Ctrl+1`…`Ctrl+9` go to tab 1…9. The start page hints switch to Ctrl automatically on Linux. They are native menu accelerators, so they work even when a web page has focus.
 
+There is no menu bar on Linux — keyboard first. Every menu command keeps its shortcut, `Super+H` opens History (recently visited pages, reopen closed tab) as a popup you can arrow through, and `Ctrl+/` lists the rest.
+
 ## Files in this folder
 
 ```
 arch/
-  install-arch.sh       quick route: pacman deps + npm install
+  install-arch.sh       quick route: pacman deps + npm install + app list
+  add-to-app-list.sh    puts this checkout in the app list (~/.local, no root)
   build-pkg.sh          makes a source tarball and runs makepkg
   PKGBUILD              system-Electron package (local build, see header)
   net-browser           /usr/bin launcher (system Electron, Wayland hint)

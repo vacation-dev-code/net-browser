@@ -5,19 +5,39 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!-- Claude pane: a terminal running Claude Code (main.js → ai/terminal.js),
+  <!-- Claude pane: a terminal running Claude Code or opencode, picked in its
+       header (main.js → ai/terminal.js),
        docked on the left or right, about a quarter of the window. The page
        area (#stage) shrinks beside it rather than sliding under it, so the
        page Claude points at is never covered. -->
   <aside id="ai-pane">
     <div id="ai-panel">
       <div id="ai-head">
-        <span class="ai-mark"></span><span class="ai-name">Claude</span><span class="ai-sub">in Net Browser</span>
+        <button id="agent-button" title="Switch agent" aria-haspopup="menu" aria-expanded="false" aria-controls="agent-menu">
+          <span id="agent-icon" class="agent-icon claude"></span><span id="agent-name">Claude</span>
+          <svg class="agent-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+        </button>
         <div class="spacer"></div>
-        <button id="ai-restart" class="icon-btn" title="Restart Claude"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></svg></button>
-        <button id="ai-hide" class="icon-btn" title="Hide Claude"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <button id="ai-restart" class="icon-btn" title="Restart"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></svg></button>
+        <button id="ai-hide" class="icon-btn" title="Hide pane"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
-      <div id="term"></div>
+      <!-- Opened by the agent's name above. Both agents keep running; this
+           only picks which one shows. -->
+      <div id="agent-menu" class="closed" role="menu" aria-label="Agent in this pane" inert>
+          <button role="menuitemradio" data-agent="claude" tabindex="-1">
+            <span class="agent-icon claude"></span>
+            <span class="agent-text"><b>Claude</b><small>Claude Code</small></span>
+            <span class="agent-state" data-agent-state="claude"></span>
+            <svg class="agent-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          </button>
+          <button role="menuitemradio" data-agent="opencode" tabindex="-1">
+            <span class="agent-icon opencode"></span>
+            <span class="agent-text"><b>opencode</b><small>Any model</small></span>
+            <span class="agent-state" data-agent-state="opencode"></span>
+            <svg class="agent-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          </button>
+      </div>
+      <div id="term"><div id="term-claude" class="term"></div><div id="term-opencode" class="term hidden"></div></div>
     </div>
   </aside>
 
@@ -53,6 +73,7 @@
          nav capsule:    back, reload, forward. macOS: main.js moves
                          the traffic lights in beside it while open.
          tabs:           site icon + title; Ctrl/⌘+1…9 jump to the first nine
+         archive:        saved links, collapsible
          footer:         logo, then ⋯ (menu + settings) -->
   <!-- Help → Net Help / Keyboard Shortcuts. Esc or a click outside closes it. -->
   <div id="help" class="hidden">
@@ -72,6 +93,7 @@
         <dt>⌘R</dt><dd>Reload</dd>
         <dt>⌘= &nbsp;⌘- &nbsp;⌘0</dt><dd>Zoom in, zoom out, actual size</dd>
         <dt>⌘N</dt><dd>New window</dd>
+        <dt class="linux-only">Super+H</dt><dd class="linux-only">History</dd>
       </dl>
       <h3>Ad blocking: <span id="help-blocker">…</span></h3>
       <p>uBlock Origin / EasyList filters via the Ghostery engine, running in the background. Turn it on or off in the ⋯ menu at the bottom of the tabs pane.</p>
@@ -90,6 +112,15 @@
     </div>
     <div class="pane-label"><span>Tabs</span><span id="tab-count"></span></div>
     <div id="tab-list"></div>
+    <!-- Archive: saved links. Collapsed, it is one line; its rows are only
+         built while it is open, and never load the sites they point to. -->
+    <div id="archive">
+      <button id="archive-toggle" class="pane-label" aria-expanded="false" aria-controls="archive-body"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg><span>Archive</span><span class="spacer"></span><span id="archive-count"></span></button>
+      <div id="archive-body" class="hidden">
+        <input id="archive-filter" type="text" placeholder="Filter archive" autocomplete="off" spellcheck="false">
+        <div id="archive-list"></div>
+      </div>
+    </div>
     <div id="pane-bottom">
       <img id="logo" src="net-logo.png" alt="Net" title="Net v0.1">
       <div class="spacer"></div>
@@ -99,32 +130,38 @@
       <button data-action="new-tab">New Tab</button>
       <button data-action="new-window">New Window</button>
       <button data-action="go-to-url">Go to URL…</button>
-      <button data-action="toggle-ai" id="ai-toggle">Show Claude</button>
       <hr>
       <div class="menu-label">Settings</div>
       <div class="menu-row">
-        <span>Theme</span>
-        <span class="segmented"><button data-theme="system">Auto</button><button data-theme="light">Light</button><button data-theme="dark">Dark</button></span>
+        <span>Ad blocker</span>
+        <span class="segmented" data-switch="blocker"><button data-on="false">Off</button><button data-on="true">On</button></span>
+      </div>
+      <div class="menu-row">
+        <span>Claude pane</span>
+        <span class="segmented"><button data-ai-side="left">Left</button><button data-ai-side="right">Right</button></span>
+      </div>
+      <div class="menu-row">
+        <span>Claude at launch</span>
+        <span class="segmented" data-switch="aiAtLaunch"><button data-on="false">Off</button><button data-on="true">On</button></span>
+      </div>
+      <div class="menu-row">
+        <span>Keep pane open</span>
+        <span class="segmented" data-switch="panePinned"><button data-on="false">Off</button><button data-on="true">On</button></span>
       </div>
       <div class="menu-row">
         <span>Tabs pane</span>
         <span class="segmented"><button data-side="left">Left</button><button data-side="right">Right</button></span>
       </div>
       <div class="menu-row">
-        <span>Claude pane</span>
-        <span class="segmented"><button data-ai-side="left">Left</button><button data-ai-side="right">Right</button></span>
+        <span>Theme</span>
+        <span class="segmented"><button data-theme="system">Auto</button><button data-theme="light">Light</button><button data-theme="dark">Dark</button></span>
       </div>
       <div class="menu-row">
         <span>Transparency</span>
         <input id="glass-transparency" type="range" min="0" max="100" step="1" title="Tabs pane transparency">
       </div>
-      <div class="menu-row">
-        <span>Claude pane</span>
-        <span class="segmented"><button data-ai-side="left">Left</button><button data-ai-side="right">Right</button></span>
-      </div>
-      <button id="pin-pane">Keep pane open: Off</button>
-      <button id="ai-launch">Claude at launch: On</button>
-      <button id="blocker-toggle">Ad blocker: …</button>
+      <hr>
+      <button data-action="toggle-ai" id="ai-toggle">Hide Claude</button>
     </div>
   </aside>
 
@@ -133,7 +170,7 @@
   <div id="ai-box" class="hidden"></div>
   <div id="ai-cursor" class="hidden" aria-hidden="true">
     <svg viewBox="0 0 24 24"><path d="M3 2.5l15.4 8.3-6.7 1.5-3.5 6.4z"/></svg>
-    <span class="ai-tag">Claude</span>
+    <span class="ai-tag" id="ai-tag">Claude</span>
     <span class="ai-ripple"></span>
     <div id="ai-note" class="hidden"></div>
   </div>

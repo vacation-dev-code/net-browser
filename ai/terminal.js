@@ -1,11 +1,12 @@
-// The Claude pane's terminal: one real pty per window. It runs Claude
-// Code with Net Browser's browser tools attached (ai/browser-tools.js),
-// then the user's own shell once Claude exits — so the pane is a full
-// terminal, not a chat box. renderer/renderer.js draws it with xterm.js.
+// The Claude pane's terminals: one real pty per window and agent. The
+// pane's header switches between Claude Code and opencode; each runs with
+// Net Browser's browser tools attached (ai/browser-tools.js), then the
+// user's own shell once it exits — so the pane is a full terminal, not a
+// chat box. renderer/renderer.js draws them with xterm.js. Switching only
+// changes which one shows: the other keeps running, conversation intact.
 //
-// Claude here has Net Browser's tools and nothing else — see the launch
-// flags in spawn(). It works in its own folder, userData/claude-workspace,
-// not in the home folder.
+// Either agent has Net Browser's tools and nothing else — see AGENTS. Each
+// works in its own folder in userData, not in the home folder.
 
 const os = require('node:os');
 const fs = require('node:fs');
@@ -13,7 +14,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { app, BrowserWindow, ipcMain, Menu, clipboard } = require('electron');
 
-const TUTOR_PROMPT = `You are running inside Net Browser, in a terminal pane beside the web page the user is looking at. Through the net-browser tools you can see the active tab and act in it, and you have your own on-screen cursor, labelled "Claude", that the user can watch.
+const tutorPrompt = (name) => `You are running inside Net Browser, in a terminal pane beside the web page the user is looking at. Through the net-browser tools you can see the active tab and act in it, and you have your own on-screen cursor, labelled "${name}", that the user can watch.
 - To see the page, call read_page first: it is cheap and numbers the elements as [ref]. Use screenshot when layout, images or visual state matter.
 - When the user wants to learn, tutor them: show rather than tell. Use point with a short note to put your cursor on the exact thing, one step at a time, and let the user do the clicking unless they ask you to.
 - When the user wants something done, do it with click, type, press_key, scroll and navigate, saying in a line what you are doing.
@@ -23,22 +24,132 @@ const TUTOR_PROMPT = `You are running inside Net Browser, in a terminal pane bes
 
 // Tools that only look, point or scroll run without asking. The ones
 // that act on the page or leave it (click, type, press_key, navigate)
-// ask first, through Claude Code's normal permission prompt — there
-// the user can also choose "don't ask again".
-const ALLOWED_TOOLS = ['read_page', 'screenshot', 'point', 'scroll', 'tabs'].map((name) => `mcp__net-browser__${name}`);
+// ask first, through the agent's own permission prompt — there the user
+// can also choose "don't ask again".
+const LOOK_TOOLS = ['read_page', 'screenshot', 'point', 'scroll', 'tabs'];
 
-// Claude if it is installed (or $NET_BROWSER_CLAUDE, to use another
-// build), then the user's login shell either way.
-const LAUNCH = `if [ -n "$NET_BROWSER_CLAUDE" ] || command -v claude >/dev/null 2>&1; then
-  "\${NET_BROWSER_CLAUDE:-claude}" "$@"
+// launch() gives the arguments, and any environment for the agent alone:
+// the shell that follows it must not inherit that.
+const AGENTS = {
+  claude: {
+    name: 'Claude',
+    command: 'claude',
+    override: 'NET_BROWSER_CLAUDE', // path to another build
+    missing: 'Claude Code is not installed. Install it, then press ↻ above:',
+    install: 'curl -fsSL https://claude.ai/install.sh | bash',
+    workspace: 'claude-workspace',
+    launch: (servers) => ({
+      args: [
+        '--mcp-config', JSON.stringify(servers),
+        // Net Browser's tools and nothing outside it. Without these flags
+        // Claude Code loads the user's whole setup: shell and file tools,
+        // web search, every MCP server and claude.ai connector (Slack,
+        // Gmail, Drive…), plugins, hooks and skills — hundreds of tools a
+        // web page could try to talk Claude into using. So: no built-in
+        // tools, no MCP servers but Net Browser's, and no user or project
+        // settings (that is where plugins and hooks come from). "local"
+        // keeps this folder's own settings, where Claude Code saves a
+        // "don't ask again" answer. Claude Code's own commands (/clear,
+        // /model…) still work.
+        '--tools', '',
+        '--strict-mcp-config',
+        '--setting-sources', 'local',
+        // Ask before acting: Claude Code may otherwise start in auto mode,
+        // where it decides by itself. Shift+Tab still changes it.
+        '--permission-mode', 'manual',
+        '--append-system-prompt', tutorPrompt('Claude'),
+        '--allowedTools', LOOK_TOOLS.map((tool) => `mcp__net-browser__${tool}`).join(','),
+      ],
+    }),
+  },
+  opencode: {
+    name: 'opencode',
+    command: 'opencode',
+    override: 'NET_BROWSER_OPENCODE',
+    missing: 'opencode is not installed. Install it, then press ↻ above:',
+    install: 'curl -fsSL https://opencode.ai/install | bash',
+    workspace: 'opencode-workspace',
+    // The same limits, in opencode's terms (v2). It has no flag for them,
+    // so it gets a config home of its own: the user's opencode.json (MCP
+    // servers, plugins) is not read, while logins and the last model used,
+    // kept in its data and state folders, still are. --standalone matters:
+    // otherwise the TUI joins opencode's shared background server, which
+    // runs with the user's normal config.
+    launch: (servers) => {
+      const home = path.join(app.getPath('userData'), 'opencode-config');
+      fs.mkdirSync(path.join(home, 'opencode'), { recursive: true, mode: 0o700 });
+      const { command, args, env } = servers.mcpServers['net-browser'] || {};
+      // Per-launch values (socket, token, window) go through the
+      // environment, so this file is the same for every window.
+      const secret = Object.keys(env || {}).filter((key) => key.startsWith('NET_BROWSER_'));
+      const config = {
+        $schema: 'https://opencode.ai/config.json',
+        autoupdate: false,
+        default_agent: 'net',
+        agents: {
+          net: { mode: 'primary', description: 'Reads, points at and operates the page beside it.', system: tutorPrompt('opencode') },
+          build: { disabled: true },
+          plan: { disabled: true },
+        },
+        // The last matching rule wins.
+        permissions: [
+          { action: '*', resource: '*', effect: 'deny' },
+          { action: 'net-browser_*', resource: '*', effect: 'ask' },
+          ...LOOK_TOOLS.map((tool) => ({ action: `net-browser_${tool}`, resource: '*', effect: 'allow' })),
+        ],
+        mcp: {
+          servers: command ? {
+            'net-browser': {
+              type: 'local',
+              command: [command, ...args],
+              environment: { ...env, ...Object.fromEntries(secret.map((key) => [key, `{env:${key}}`])) },
+              codemode: false, // plain tools: code mode's own tool is denied above
+            },
+          } : {},
+        },
+      };
+      fs.writeFileSync(path.join(home, 'opencode', 'opencode.json'), JSON.stringify(config, null, 2), { mode: 0o600 });
+      // The terminal's own colours, so it sits on the pane's glass. Only
+      // the first time: this file is where the user's TUI choices go.
+      try {
+        fs.writeFileSync(path.join(home, 'opencode', 'cli.json'), JSON.stringify({ $schema: 'https://opencode.ai/v2/cli.json', theme: { name: 'system' } }, null, 2), { flag: 'wx' });
+      } catch (err) { if (err.code !== 'EEXIST') throw err; }
+      return {
+        args: ['--standalone'],
+        env: {
+          XDG_CONFIG_HOME: home,
+          OPENCODE_DISABLE_PROJECT_CONFIG: '1',
+          OPENCODE_DISABLE_CLAUDE_CODE: '1',
+          OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: '1',
+          ...Object.fromEntries(secret.map((key) => [key, env[key]])),
+        },
+      };
+    },
+  },
+};
+
+// $1 = command, $2 = message if it is not installed, $3 = how to install
+// it; the rest goes to env: NAME=value…, the command, its arguments. The
+// user's login shell comes after it either way.
+const LAUNCH = `run=$1; missing=$2; install=$3; shift 3
+if command -v "$run" >/dev/null 2>&1; then
+  env "$@"
 else
-  printf '\\n  Claude Code is not installed. Install it, then press ↻ above:\\n\\n    curl -fsSL https://claude.ai/install.sh | bash\\n\\n'
+  printf '\n  %s\n\n    %s\n\n' "$missing" "$install"
 fi
 shell=$NET_BROWSER_SHELL; unset NET_BROWSER_SHELL
 exec "$shell" -l`;
 
-const sessions = new Map(); // window id -> pty
-const starting = new Map(); // window id -> pending spawn
+// Set by a Claude Code session for the programs it starts. The user's own
+// settings (CLAUDE_CONFIG_DIR, CLAUDE_CODE_USE_BEDROCK…) are not here.
+const SESSION_MARKERS = new Set(['CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'AI_AGENT', ...[
+  'ENTRYPOINT', 'SSE_PORT', 'CHILD_SESSION', 'SESSION_ID', 'SESSION_ATTENDED', 'MESSAGING_SOCKET', 'MESSAGING_TOKEN',
+  'CHILD_NOTES_DIR', 'STARTER_READS_FOLDER_SETTINGS', 'PLUGIN_DIRS', 'EXECPATH',
+].map((name) => `CLAUDE_CODE_${name}`)]);
+
+const sessions = new Map(); // session key (window id + agent) -> pty
+const starting = new Map(); // session key -> pending spawn
+const keyOf = (windowId, agent) => `${windowId}:${agent}`;
 const focused = new Map(); // window id -> the terminal has keyboard focus right now
 const working = new Map(); // window id -> the user was last working in the terminal
 const wired = new Set(); // window ids whose 'closed' cleanup is registered
@@ -96,46 +207,33 @@ function loadPty() {
   }
 }
 
-async function spawn(win, cols, rows, mcpConfig) {
+async function spawn(win, agent, cols, rows, mcpConfig) {
+  const spec = AGENTS[agent];
   const pty = loadPty();
   const env = { ...process.env, PATH: await resolveLoginPath(), TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'NetBrowser', NET_BROWSER_SHELL: userShell() };
   // Not for the shell: Electron's own switches (ELECTRON_RUN_AS_NODE
   // would turn every Electron app started from it into plain Node), and
   // the markers of a Claude Code session Net Browser was started from.
   for (const key of Object.keys(env)) {
-    if (/^ELECTRON_|^CLAUDECODE$|^CLAUDE_CODE_ENTRYPOINT$|^CLAUDE_CODE_SSE_PORT$/.test(key)) delete env[key];
+    if (/^ELECTRON_/.test(key) || SESSION_MARKERS.has(key)) delete env[key];
   }
-  const cwd = path.join(app.getPath('userData'), 'claude-workspace');
+  const cwd = path.join(app.getPath('userData'), spec.workspace);
   fs.mkdirSync(cwd, { recursive: true });
-  const args = [
-    '--mcp-config', JSON.stringify(mcpConfig(win)),
-    // Net Browser's tools and nothing outside it. Without these flags
-    // Claude Code loads the user's whole setup: shell and file tools,
-    // web search, every MCP server and claude.ai connector (Slack,
-    // Gmail, Drive…), plugins, hooks and skills — hundreds of tools a
-    // web page could try to talk Claude into using. So: no built-in
-    // tools, no MCP servers but Net Browser's, and no user or project
-    // settings (that is where plugins and hooks come from). "local"
-    // keeps this folder's own settings, where Claude Code saves a
-    // "don't ask again" answer. Claude Code's own commands (/clear,
-    // /model…) still work.
-    '--tools', '',
-    '--strict-mcp-config',
-    '--setting-sources', 'local',
-    '--append-system-prompt', TUTOR_PROMPT,
-    '--allowedTools', ALLOWED_TOOLS.join(','),
-  ];
-  return pty.spawn('/bin/sh', ['-c', LAUNCH, 'net-browser', ...args], { name: 'xterm-256color', cols, rows, cwd, env });
+  const { args, env: own = {} } = spec.launch(mcpConfig(win, spec.name));
+  const run = process.env[spec.override] || spec.command;
+  const pairs = Object.entries(own).map(([key, value]) => `${key}=${value}`);
+  return pty.spawn('/bin/sh', ['-c', LAUNCH, 'net-browser', run, spec.missing, spec.install, ...pairs, run, ...args], { name: 'xterm-256color', cols, rows, cwd, env });
 }
 
 function attach({ mcpConfig }) {
-  const sessionOf = (event) => sessions.get(BrowserWindow.fromWebContents(event.sender)?.id);
+  const sessionOf = (event, agent) => sessions.get(keyOf(BrowserWindow.fromWebContents(event.sender)?.id, agent));
 
-  // Start this window's terminal, or with restart, replace it.
-  ipcMain.handle('term-start', async (event, { cols, rows, restart = false }) => {
+  // Start this window's terminal for an agent, or with restart, replace it.
+  ipcMain.handle('term-start', async (event, { agent, cols, rows, restart = false }) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win) return;
-    const id = win.id; // kept: a destroyed window's properties cannot be read
+    if (!win || !Object.hasOwn(AGENTS, agent)) return;
+    const windowId = win.id; // kept: a destroyed window's properties cannot be read
+    const id = keyOf(windowId, agent);
     if (starting.has(id)) await starting.get(id);
     const current = sessions.get(id);
     if (current && !restart) return current.resize(cols, rows);
@@ -143,33 +241,36 @@ function attach({ mcpConfig }) {
       sessions.delete(id);
       end(current);
     }
-    const pending = spawn(win, cols, rows, mcpConfig);
+    const pending = spawn(win, agent, cols, rows, mcpConfig);
     starting.set(id, pending);
     let proc;
     try { proc = await pending; } finally { starting.delete(id); }
     if (win.isDestroyed()) return end(proc);
     sessions.set(id, proc);
-    proc.onData((data) => { if (!win.isDestroyed()) win.webContents.send('term-data', data); });
+    // Not once replaced by a restart: its last words would land in the new one.
+    proc.onData((data) => { if (sessions.get(id) === proc && !win.isDestroyed()) win.webContents.send('term-data', agent, data); });
     proc.onExit(({ exitCode }) => {
       if (sessions.get(id) !== proc) return; // replaced by a restart
       sessions.delete(id);
-      if (!win.isDestroyed()) win.webContents.send('term-exit', exitCode);
+      if (!win.isDestroyed()) win.webContents.send('term-exit', agent, exitCode);
     });
-    if (!wired.has(id)) {
-      wired.add(id);
+    if (!wired.has(windowId)) {
+      wired.add(windowId);
       win.once('closed', () => {
-        if (sessions.has(id)) end(sessions.get(id));
-        sessions.delete(id);
-        focused.delete(id);
-        working.delete(id);
-        wired.delete(id);
+        for (const key of Object.keys(AGENTS).map((name) => keyOf(windowId, name))) {
+          if (sessions.has(key)) end(sessions.get(key));
+          sessions.delete(key);
+        }
+        focused.delete(windowId);
+        working.delete(windowId);
+        wired.delete(windowId);
       });
     }
   });
 
-  ipcMain.on('term-input', (event, data) => sessionOf(event)?.write(String(data)));
-  ipcMain.on('term-resize', (event, { cols, rows }) => {
-    try { sessionOf(event)?.resize(cols, rows); } catch {} // the pty may have just exited
+  ipcMain.on('term-input', (event, agent, data) => sessionOf(event, agent)?.write(String(data)));
+  ipcMain.on('term-resize', (event, { agent, cols, rows }) => {
+    try { sessionOf(event, agent)?.resize(cols, rows); } catch {} // the pty may have just exited
   });
 
   // Linux: the menu's Ctrl shortcuts (W, R, L, T, N, [, ]) are terminal

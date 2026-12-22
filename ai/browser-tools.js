@@ -1,5 +1,6 @@
-// Claude's eyes and hands in Net Browser: an MCP server that Claude Code,
-// running in the Claude pane (ai/terminal.js), uses to read, point at and
+// Claude's eyes and hands in Net Browser (and opencode's: the pane can
+// run either, with these same tools): an MCP server that the agent in
+// the Claude pane (ai/terminal.js) uses to read, point at and
 // operate the active tab of its own window — with its own visible cursor,
 // which renderer/renderer.js draws over the page.
 //
@@ -32,7 +33,7 @@ const VERSION = require('../package.json').version;
 
 let server = null;
 let socketPath = null;
-const sessions = new Map(); // window id -> { windowId, queue, cursor, shot }
+const sessions = new Map(); // window id -> { windowId, queue, cursor, shot, agent }
 const synthetic = new Map(); // guest webContents id -> until when its mouse input is Claude's
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -77,7 +78,8 @@ function stop() {
 // How Claude Code starts the bridge for one window (see ai/terminal.js).
 // Electron's own binary runs it as plain Node, so no Node.js install is
 // needed; a packaged build must keep the RunAsNode fuse on for this.
-function mcpConfig(win) {
+// agent is the name on the cursor's tag while it is the one acting.
+function mcpConfig(win, agent) {
   if (!socketPath) return { mcpServers: {} };
   return {
     mcpServers: {
@@ -85,7 +87,7 @@ function mcpConfig(win) {
         type: 'stdio',
         command: process.execPath,
         args: [BRIDGE],
-        env: { ELECTRON_RUN_AS_NODE: '1', NET_BROWSER_SOCKET: socketPath, NET_BROWSER_TOKEN: TOKEN, NET_BROWSER_WINDOW: String(win.id) },
+        env: { ELECTRON_RUN_AS_NODE: '1', NET_BROWSER_SOCKET: socketPath, NET_BROWSER_TOKEN: TOKEN, NET_BROWSER_WINDOW: String(win.id), NET_BROWSER_AGENT: agent },
       },
     },
   };
@@ -108,6 +110,7 @@ function validToken(token) {
 function onConnection(sock) {
   let buffer = '';
   let session = null;
+  let agent = 'Claude';
   sock.setEncoding('utf8');
   sock.on('error', () => {});
   sock.on('data', (chunk) => {
@@ -121,9 +124,10 @@ function onConnection(sock) {
       if (!session) {
         if (!validToken(msg.token) || !BrowserWindow.fromId(Number(msg.window))) { sock.destroy(); return; }
         session = sessionFor(Number(msg.window));
+        if (msg.agent) agent = String(msg.agent).slice(0, 40);
         continue;
       }
-      handle(session, msg).then((reply) => {
+      handle(session, msg, agent).then((reply) => {
         if (reply && !sock.destroyed) sock.write(JSON.stringify(reply) + '\n');
       });
     }
@@ -139,7 +143,7 @@ const INSTRUCTIONS = 'Tools for the Net Browser window this terminal is in. They
   + 'read_page lists the page\'s elements as [ref] numbers; screenshot shows it. point moves your visible '
   + 'cursor to an element with an optional note, without clicking: use it to show the user where to look.';
 
-async function handle(session, { id, method, params }) {
+async function handle(session, { id, method, params }, agent) {
   if (id === undefined || id === null) return null; // notifications need no reply
   const reply = (result) => ({ jsonrpc: '2.0', id, result });
   const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -159,8 +163,12 @@ async function handle(session, { id, method, params }) {
       const tool = TOOLS.find((t) => t.name === params?.name);
       if (!tool) return fail(-32602, `Unknown tool: ${params?.name}`);
       // One action at a time per window: Claude may call tools in
-      // parallel, but there is one cursor and one page.
-      const run = session.queue.then(() => tool.run(session, params.arguments || {}));
+      // parallel, and opencode may be at work too, but there is one
+      // cursor and one page.
+      const run = session.queue.then(() => {
+        session.agent = agent;
+        return tool.run(session, params.arguments || {});
+      });
       session.queue = run.catch(() => {});
       try {
         const out = await run;
@@ -371,7 +379,7 @@ async function moveCursor(session, ctx, target, { note = '', box = null } = {}) 
   const duration = Math.round(Math.min(900, Math.max(280, Math.hypot(x - from.x, y - from.y) * 0.9)));
   session.cursor = { x, y };
   const scaled = box && { left: box.left * zoom, top: box.top * zoom, width: box.width * zoom, height: box.height * zoom };
-  ctx.win.webContents.send('ai-cursor', { x, y, duration, note: String(note || '').slice(0, 280), box: scaled });
+  ctx.win.webContents.send('ai-cursor', { agent: session.agent, x, y, duration, note: String(note || '').slice(0, 280), box: scaled });
   await sleep(duration + 90);
 }
 
