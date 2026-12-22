@@ -330,14 +330,12 @@ body.ai-open #ai-pane { display: flex; }
 #ai-head button { -webkit-app-region: no-drag; }
 #ai-head .icon-btn { width: 32px; height: 32px; }
 #ai-head .icon-btn svg { width: 16px; height: 16px; }
-/* Agent picker: the agent's name is the button; its menu drops from it. */
-#agent-button {
-  display: inline-flex; align-items: center; gap: 9px; height: 32px; margin-left: -7px; padding: 0 9px 0 7px;
-  border: 0; border-radius: 999px; background: transparent; font-weight: 600; transition: background 0.15s;
-}
-#agent-button:hover, #agent-button[aria-expanded="true"] { background: rgba(127, 127, 135, 0.16); }
-.agent-chevron, .agent-check { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
-.agent-chevron { width: 14px; height: 14px; stroke-width: 2.4; color: var(--text-muted); transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
+/* Agent picker: the arrow beside ↻ opens it. The name is only a label, so
+   the header stays a drag handle. */
+#agent-name { font-weight: 600; white-space: nowrap; }
+#agent-button[aria-expanded="true"] { background: rgba(127, 127, 135, 0.16); }
+.agent-check { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.agent-chevron { transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.25, 1); }
 #agent-button[aria-expanded="true"] .agent-chevron { transform: rotate(180deg); }
 .agent-icon { position: relative; flex: none; width: 20px; height: 20px; border-radius: 7px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(0, 0, 0, 0.18); }
 .agent-icon::after { content: ''; position: absolute; }
@@ -348,10 +346,10 @@ body.ai-open #ai-pane { display: flex; }
 /* Opaque: glass inside glass cannot blur (backdrop-filter sees only
    its own pane), and terminal text would show through. */
 #agent-menu {
-  position: absolute; top: 60px; left: 8px; z-index: 5; width: min(268px, calc(100% - 16px)); padding: 6px;
+  position: absolute; top: 60px; right: 8px; z-index: 5; width: min(268px, calc(100% - 16px)); padding: 6px;
   border-radius: 20px; background: radial-gradient(120% 70% at 0% 0%, var(--sheen), transparent 60%), var(--agent-menu);
   box-shadow: inset 0 0 0 1px var(--rim-dim), inset 0 1px 0 var(--highlight), var(--shadow);
-  transform-origin: 28px 0; transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
+  transform-origin: calc(100% - 92px) 0; transition: opacity 0.16s ease, transform 0.22s cubic-bezier(0.2, 0.9, 0.25, 1);
 }
 /* Visibility waits only on the way out: opening, it must be focusable at once. */
 #agent-menu.closed { transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s 0.16s; visibility: hidden; opacity: 0; transform: translateY(-6px) scale(0.96); }

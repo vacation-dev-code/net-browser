@@ -658,7 +658,7 @@ function toggleAI() {
   setAIOpen(!document.body.classList.contains('ai-open'));
 }
 
-// The agent picker: the pane header's name opens it. Arrows, Home, End and
+// The agent picker: the arrow in the pane's header opens it. Arrows, Home, End and
 // Enter work in it; Esc, a click elsewhere or leaving the window close it.
 const agentItems = [...document.querySelectorAll('#agent-menu [data-agent]')];
 const agentMenuOpen = () => !$('agent-menu').classList.contains('closed');

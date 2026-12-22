@@ -13,15 +13,13 @@
   <aside id="ai-pane">
     <div id="ai-panel">
       <div id="ai-head">
-        <button id="agent-button" title="Switch agent" aria-haspopup="menu" aria-expanded="false" aria-controls="agent-menu">
-          <span id="agent-icon" class="agent-icon claude"></span><span id="agent-name">Claude</span>
-          <svg class="agent-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
-        </button>
+        <span id="agent-icon" class="agent-icon claude"></span><span id="agent-name">Claude</span>
         <div class="spacer"></div>
+        <button id="agent-button" class="icon-btn" title="Switch agent" aria-label="Switch agent" aria-haspopup="menu" aria-expanded="false" aria-controls="agent-menu"><svg class="agent-chevron" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></button>
         <button id="ai-restart" class="icon-btn" title="Restart"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></svg></button>
         <button id="ai-hide" class="icon-btn" title="Hide pane"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
-      <!-- Opened by the agent's name above. Both agents keep running; this
+      <!-- Opened by the arrow above. Both agents keep running; this
            only picks which one shows. -->
       <div id="agent-menu" class="closed" role="menu" aria-label="Agent in this pane" inert>
           <button role="menuitemradio" data-agent="claude" tabindex="-1">
