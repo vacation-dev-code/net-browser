@@ -19,7 +19,7 @@
 # ships the blocker but not the npm-bundled Electron (a devDependency).
 
 pkgname=net-browser
-pkgver=0.1.0
+pkgver=0.1.0 # build-pkg.sh sets this from package.json
 pkgrel=1
 pkgdesc="Net Browser v0.1 — minimalist browser with liquid glass and uBlock Origin / EasyList ad blocking"
 arch=('x86_64')

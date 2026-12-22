@@ -1,0 +1,100 @@
+# Pushing a tag like v0.2.0 builds the Mac app and the Arch package and
+# publishes them as a GitHub release. The tag must match the version in
+# package.json; `npm version` sets both (see README, "Releasing").
+#
+# Run it by hand (Actions → Release → Run workflow) to build both without
+# publishing: the files are attached to the run.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag matches package.json
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(jq -r .version package.json)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json version $version is not X.Y.Z (Arch's pkgver allows no hyphens)"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+  mac:
+    needs: version
+    runs-on: macos-latest # Apple silicon
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: bash assets/build-mac-app.sh --no-install
+      - name: Zip
+        run: |
+          codesign --verify --deep --strict dist/Net.app
+          version=$(node -p 'require("./package.json").version')
+          # ditto keeps the bundle's symlinks, which its signature needs.
+          ditto -c -k --keepParent dist/Net.app "Net-$version-mac-$(uname -m).zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: Net-*-mac-*.zip
+          if-no-files-found: error
+
+  arch:
+    needs: version
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the package
+        run: |
+          pacman -Syu --noconfirm nodejs npm
+          # makepkg refuses to run as root, and installs dependencies with sudo.
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder .
+          runuser -u builder -- bash arch/build-pkg.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch
+          path: arch/build/net-browser-[0-9]*.pkg.tar.zst
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [mac, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd files
+          sha256sum * > SHA256SUMS
+          cat > ../notes.md <<'NOTES'
+          **Mac (Apple silicon):** unzip and move Net.app to Applications. The app is not notarized, so macOS blocks the first launch: open it once, then System Settings → Privacy & Security → Open Anyway.
+
+          **Arch Linux:** `sudo pacman -U net-browser-*.pkg.tar.zst`
+          NOTES
+          gh release create "$GITHUB_REF_NAME" ./* --verify-tag --title "Net $GITHUB_REF_NAME" --notes-file ../notes.md --generate-notes
