@@ -13,11 +13,29 @@
   <aside id="ai-pane">
     <div id="ai-panel">
       <div id="ai-head">
-        <span class="ai-mark"></span>
-        <span class="segmented" role="group" aria-label="Agent in this pane"><button data-agent="claude">Claude</button><button data-agent="opencode">opencode</button></span>
+        <button id="agent-button" title="Switch agent" aria-haspopup="menu" aria-expanded="false" aria-controls="agent-menu">
+          <span id="agent-icon" class="agent-icon claude"></span><span id="agent-name">Claude</span>
+          <svg class="agent-chevron" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg>
+        </button>
         <div class="spacer"></div>
         <button id="ai-restart" class="icon-btn" title="Restart"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/></svg></button>
         <button id="ai-hide" class="icon-btn" title="Hide pane"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <!-- Opened by the agent's name above. Both agents keep running; this
+           only picks which one shows. -->
+      <div id="agent-menu" class="closed" role="menu" aria-label="Agent in this pane" inert>
+          <button role="menuitemradio" data-agent="claude" tabindex="-1">
+            <span class="agent-icon claude"></span>
+            <span class="agent-text"><b>Claude</b><small>Claude Code</small></span>
+            <span class="agent-state" data-agent-state="claude"></span>
+            <svg class="agent-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          </button>
+          <button role="menuitemradio" data-agent="opencode" tabindex="-1">
+            <span class="agent-icon opencode"></span>
+            <span class="agent-text"><b>opencode</b><small>Any model</small></span>
+            <span class="agent-state" data-agent-state="opencode"></span>
+            <svg class="agent-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          </button>
       </div>
       <div id="term"><div id="term-claude" class="term"></div><div id="term-opencode" class="term hidden"></div></div>
     </div>

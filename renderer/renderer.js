@@ -588,7 +588,7 @@ let pointerZone = null; // 'claude' | 'page'
 function keyboardFollows(zone) {
   if (zone === pointerZone) return;
   const open = (id) => !$(id).classList.contains('hidden');
-  if (open('menu') || open('goto') || open('help') || resizing) return; // the next move switches
+  if (open('menu') || open('goto') || open('help') || agentMenuOpen() || resizing) return; // the next move switches
   pointerZone = zone;
   if (zone === 'claude') {
     if (document.body.classList.contains('ai-open')) ai.term?.focus();
@@ -649,6 +649,7 @@ function setAIOpen(open) {
     startTerminal();
     setTimeout(() => { ai.fit?.fit(); ai.term?.focus(); }, 30);
   } else {
+    toggleAgentMenu(false);
     ai.term?.blur();
   }
   syncWindowButtons();
@@ -657,14 +658,49 @@ function toggleAI() {
   setAIOpen(!document.body.classList.contains('ai-open'));
 }
 
+// The agent picker: the pane header's name opens it. Arrows, Home, End and
+// Enter work in it; Esc, a click elsewhere or leaving the window close it.
+const agentItems = [...document.querySelectorAll('#agent-menu [data-agent]')];
+const agentMenuOpen = () => !$('agent-menu').classList.contains('closed');
+function toggleAgentMenu(open, { focusTerminal = false } = {}) {
+  if (open === agentMenuOpen()) return;
+  $('agent-menu').classList.toggle('closed', !open);
+  $('agent-menu').inert = !open; // closed, it is out of reach of Tab too
+  $('agent-button').setAttribute('aria-expanded', String(open));
+  if (open) {
+    for (const name of Object.keys(agents)) {
+      const { term, exited } = agents[name];
+      const state = document.querySelector(`[data-agent-state="${name}"]`);
+      state.textContent = !term ? '' : exited ? 'Ended' : 'Open';
+      state.classList.toggle('running', !!term && !exited);
+    }
+    agentItems.find((item) => item.dataset.agent === agent).focus();
+  } else if (focusTerminal) {
+    ai.term?.focus();
+  }
+}
+$('agent-button').addEventListener('click', () => toggleAgentMenu(!agentMenuOpen(), { focusTerminal: true }));
+$('agent-menu').addEventListener('keydown', (e) => {
+  const at = agentItems.indexOf(document.activeElement);
+  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[e.key];
+  if (to !== undefined) agentItems.at(to % agentItems.length).focus();
+  else if (e.key === 'Escape' || e.key === 'Tab') toggleAgentMenu(false, { focusTerminal: true });
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('#agent-menu, #agent-button')) toggleAgentMenu(false);
+});
+// A click in a page goes to its <webview>: here it only shows as lost focus.
+window.addEventListener('blur', () => toggleAgentMenu(false));
+
 function showAgent() {
   const open = document.body.classList.contains('ai-open');
   $('ai-toggle').textContent = `${open ? 'Hide' : 'Show'} ${AGENT_NAMES[agent]}`;
   for (const name of Object.keys(agents)) $(`term-${name}`).classList.toggle('hidden', name !== agent);
-  document.querySelectorAll('[data-agent]').forEach((btn) => {
-    btn.classList.toggle('selected', btn.dataset.agent === agent);
-    btn.setAttribute('aria-pressed', String(btn.dataset.agent === agent));
-  });
+  $('agent-name').textContent = AGENT_NAMES[agent];
+  $('agent-icon').className = `agent-icon ${agent}`;
+  for (const item of agentItems) item.setAttribute('aria-checked', String(item.dataset.agent === agent));
   // At rest, the cursor is the shown agent's; moving, whoever moves it.
   if (cursorEl.classList.contains('resting')) $('ai-tag').textContent = AGENT_NAMES[agent];
 }
@@ -677,7 +713,7 @@ function setAgent(name) {
   }
   setAIOpen(true); // shows it, starts it if needed, and gives it the keyboard
 }
-document.querySelectorAll('[data-agent]').forEach((btn) => btn.addEventListener('click', () => setAgent(btn.dataset.agent)));
+for (const item of agentItems) item.addEventListener('click', () => { toggleAgentMenu(false); setAgent(item.dataset.agent); });
 
 function startTerminal() {
   if (ai.term || !window.Terminal || !window.minimal) return;
