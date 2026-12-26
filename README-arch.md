@@ -21,7 +21,7 @@ That installs `nodejs`, `npm`, `git` with pacman, runs `npm install` (bundled El
 
 ```bash
 bash arch/build-pkg.sh
-sudo pacman -U arch/build/net-browser-0.1.0-1-x86_64.pkg.tar.zst
+sudo pacman -U arch/build/net-browser-[0-9]*.pkg.tar.zst
 net-browser
 ```
 

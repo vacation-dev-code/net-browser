@@ -94,6 +94,19 @@ The first launch downloads Electron's binary and the filter lists (about 7 MB, t
 
 Tested on Arch Linux with Electron 45 (Oct 2026): inside a tab, the blocker cancels `adsbygoogle.js` and hides list-targeted ad containers while leaving ordinary page elements alone. The first real macOS run is still yours.
 
+## Releasing
+
+Pushing a version tag builds the Apple silicon app and the Arch package and publishes both, with checksums, as a GitHub release ([release.yml](.github/workflows/release.yml)). From an up-to-date `main`, with push access:
+
+```bash
+npm version minor   # or patch: sets package.json, commits, tags v0.2.0
+git push origin main --follow-tags
+```
+
+`package.json` holds the version; a tag that does not match it stops the release. To build both without publishing, run the workflow by hand from the Actions tab.
+
+The Mac app is not notarized (that needs a paid Apple Developer account), so macOS blocks a downloaded copy the first time: open it once, then System Settings → Privacy & Security → Open Anyway. An app you build yourself with `npm run build:mac` opens normally.
+
 ## Test YouTube blocking
 
 1. `npm start`, confirm Ad blocker is On in the ⋯ menu and no yellow warning bar appears.
@@ -141,7 +154,7 @@ The Swift/WKWebView version is archived, not deleted. It was lighter and more na
 ## Deliberately not in v0.1
 
 - Element picker and custom filter lists (the engine supports both; v0.1 has no UI for them)
-- Packaged `.dmg` / auto-update (run from source with `npm start` for now)
+- Notarized Mac app and auto-update (see [Releasing](#releasing) for what there is)
 - Downloads UI, Find in page, per-site exceptions, favicons, sync
 - Migration from `<webview>` (deprecated) to WebContentsView + push sidebar — planned, see the comment at the top of `renderer/renderer.js`
 - Resizing the Claude pane by dragging, and resuming the last Claude conversation at launch
